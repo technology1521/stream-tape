@@ -4,6 +4,10 @@
 
 **逐个回放 AI 回复事件。** 拖入 SSE 或 JSONL 记录，对比事件间隔和文字停顿，给 GitHub Issue 附上一张脱敏时间轴。
 
+**[下载文字停顿实验包 · 502 KiB](https://technology1521.github.io/data/stream-tape-pauses/stream-tape-pauses-60140296ec.zip)** · [SHA-256](https://technology1521.github.io/data/stream-tape-pauses/SHA256SUMS.txt)
+
+解压后打开 `START.html`。两份虚构记录每隔 250 毫秒就有事件，为什么其中一份整整一秒没出现新字？用包内的离线工具或命令行对比，再核对参考报告。
+
 ![Stream Tape 回放月球失物招领处的故事，右侧列出原始事件和间隔](docs/preview-zh.png)
 
 [看 12 秒回放，跟着四条记录算一遍](https://technology1521.github.io/zh/notes/sse-timing/)，了解哪些等待时间能从记录中测出来。

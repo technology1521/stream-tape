@@ -4,6 +4,10 @@
 
 **Replay an AI response one event at a time.** Drop in SSE or JSONL, compare event gaps with pauses in visible text and attach a redacted timeline to a GitHub issue.
 
+**[Try the offline pause lab · 502 KiB](https://technology1521.github.io/data/stream-tape-pauses/stream-tape-pauses-60140296ec.zip)** · [SHA-256](https://technology1521.github.io/data/stream-tape-pauses/SHA256SUMS.txt)
+
+Extract the ZIP, open `START.html` and choose English. Both fictional streams deliver an event at least every 250 ms. One goes a whole second without adding a word. Compare the two samples using the included HTML, CLI and reference reports.
+
 ![Stream Tape replaying a story, with an 820 ms pause in the event log](docs/preview.png)
 
 [Watch the 12-second replay and follow the four-event example](https://technology1521.github.io/notes/sse-timing/) to see which intervals a capture can measure.
