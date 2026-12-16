@@ -27,7 +27,17 @@ const assert = require("node:assert/strict");
         }
       } });
     });
-    const home = pathToFileURL(resolve(__dirname, "..", "index.html")).href;
+    const home = pathToFileURL(process.argv[2] ? resolve(process.argv[2]) : resolve(__dirname, "..", "index.html")).href;
+    await page.goto(home + "?lang=zh");
+    assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+    await page.goto(home + "?lang=zh#sample=orbit&event=20&lang=en");
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    assert.equal(await page.locator("#count").textContent(), "20 / 43");
+    await page.goto(home + "?lang=en#sample=orbit&event=20&lang=zh");
+    assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+    assert.equal(await page.locator("#count").textContent(), "20 / 38");
+    await page.goto(home + "?lang=unknown");
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
     await page.goto(home);
     const copied = () => page.evaluate(() => window.copied.at(-1));
     const text = selector => page.locator(selector).textContent();

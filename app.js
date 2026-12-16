@@ -22,7 +22,9 @@
   space.className = "log-space";
   list.append(space);
 
-  let lang = /^zh/i.test(navigator.language) ? "zh" : "en";
+  const requestedLang = new URLSearchParams(location.search).get("lang");
+  let lang = ["zh", "en"].includes(requestedLang) ? requestedLang :
+    /^zh/i.test(navigator.language) ? "zh" : "en";
   let id = "orbit";
   let local = null;
   let record;

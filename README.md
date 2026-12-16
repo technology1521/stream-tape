@@ -1,6 +1,6 @@
 # Stream Tape
 
-**[Replay the demo](https://technology1521.github.io/stream-tape/)** · [简体中文](README.zh-CN.md) · [Offline HTML](https://github.com/technology1521/stream-tape/releases/latest/download/stream-tape.html) · [Download ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [Example capture](examples/pause.sse) · [MIT](LICENSE)
+**[Replay the demo](https://technology1521.github.io/stream-tape/?lang=en)** · [简体中文](README.zh-CN.md) · [Offline HTML](https://github.com/technology1521/stream-tape/releases/latest/download/stream-tape.html) · [Download ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [Example capture](examples/pause.sse) · [MIT](LICENSE)
 
 **Replay an AI response one event at a time.** Drop in SSE or JSONL, find the longest pause and attach a redacted timeline to a GitHub issue.
 
@@ -120,3 +120,5 @@ node tests/browser.cjs
 ```
 
 If you find a capture we misread, a short fictional example and the expected transcript make a useful bug report. Please remove private inputs before sharing.
+
+[Report a playback problem](https://github.com/technology1521/stream-tape/issues/new) with the sample name, event number and expected timing. Use fictional events and omit private responses or keys.

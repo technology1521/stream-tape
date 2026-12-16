@@ -1,6 +1,6 @@
 # Stream Tape
 
-**[在线回放](https://technology1521.github.io/stream-tape/)** · [English](README.md) · [下载单文件](https://github.com/technology1521/stream-tape/releases/latest/download/stream-tape.html) · [下载 ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [示例记录](examples/pause.sse) · [MIT 许可](LICENSE)
+**[在线回放](https://technology1521.github.io/stream-tape/?lang=zh)** · [English](README.md) · [下载单文件](https://github.com/technology1521/stream-tape/releases/latest/download/stream-tape.html) · [下载 ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [示例记录](examples/pause.sse) · [MIT 许可](LICENSE)
 
 **逐个回放 AI 回复事件。** 拖入 SSE 或 JSONL 记录，定位最长停顿，给 GitHub Issue 附上一张脱敏时间轴。
 
@@ -120,3 +120,5 @@ node tests/browser.cjs
 ```
 
 如果遇到无法正确解析的记录，欢迎提供精简的虚构样例和预期文本。分享前请去除私人内容。
+
+[反馈回放问题](https://github.com/technology1521/stream-tape/issues/new)时，写明示例名称、事件编号和预期时间。请用虚构事件复现，省去真实回复和密钥。
