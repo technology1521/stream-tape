@@ -188,3 +188,7 @@ node tests/browser.cjs
 If you find a capture we misread, a short fictional example and the expected transcript make a useful bug report. Please remove private inputs before sharing.
 
 [Report a playback problem](https://github.com/technology1521/stream-tape/issues/new) with the sample name, event number and expected timing. Use fictional events and omit private responses or keys.
+
+[technology1521](https://github.com/technology1521) · [More offline tools](https://technology1521.github.io/)
+
+Have a final usage record too? [Check which numbers belong in the total](https://technology1521.github.io/notes/token-math/). The exercise starts from saved JSON and uses fictional rates.

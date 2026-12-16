@@ -188,3 +188,7 @@ node tests/browser.cjs
 如果遇到无法正确解析的记录，欢迎提供精简的虚构样例和预期文本。分享前请去除私人内容。
 
 [反馈回放问题](https://github.com/technology1521/stream-tape/issues/new)时，写明示例名称、事件编号和预期时间。请用虚构事件复现，省去真实回复和密钥。
+
+[technology1521](https://github.com/technology1521) · [更多离线工具](https://technology1521.github.io/zh/)
+
+如果手里还有最终用量记录，可以接着[看看表格为什么多算了 9,000 个 token](https://technology1521.github.io/zh/notes/token-math/)。练习用的是合成 JSON 和虚构费率。
