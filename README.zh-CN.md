@@ -1,6 +1,6 @@
 # Stream Tape
 
-[English](README.md) · [下载 ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [示例记录](examples/pause.sse) · [MIT 许可](LICENSE)
+**[在线回放](https://technology1521.github.io/stream-tape/)** · [English](README.md) · [下载 ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [示例记录](examples/pause.sse) · [MIT 许可](LICENSE)
 
 **逐个回放 AI 回复事件。** 拖入一份 SSE 或 JSONL 记录，定位最长停顿，查看每段文字由哪个事件产生。
 

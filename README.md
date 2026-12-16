@@ -1,6 +1,6 @@
 # Stream Tape
 
-[简体中文](README.zh-CN.md) · [Download ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [Example capture](examples/pause.sse) · [MIT](LICENSE)
+**[Replay the demo](https://technology1521.github.io/stream-tape/)** · [简体中文](README.zh-CN.md) · [Download ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [Example capture](examples/pause.sse) · [MIT](LICENSE)
 
 **Replay an AI response one event at a time.** Drop in an SSE or JSONL capture, jump to the longest pause, and see exactly which event added each piece of text.
 
