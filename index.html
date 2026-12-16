@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Replay SSE or JSONL streams offline. Find the longest gap and share a redacted timing report as GitHub Markdown or PNG.">
+  <meta name="description" content="Replay SSE or JSONL offline. Compare event gaps with pauses in visible text, export replies separately and share a redacted Markdown or PNG report.">
   <title>Stream Tape · AI stream replay</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
@@ -92,6 +92,13 @@
           <div><small data-word="events"></small><span id="count" class="mono"></span></div>
           <div><small data-word="first"></small><span id="first" class="mono"></span></div>
           <button id="gap"><small data-word="gap"></small><span class="mono" id="gapValue"></span><svg><use href="#arrow"/></svg></button>
+          <div id="textPause">
+            <small data-word="textPause"></small>
+            <span id="textPauseValue" class="mono"></span>
+            <span id="pauseRange" class="mono" hidden>
+              <button id="pauseStart"></button><span aria-hidden="true">→</span><button id="pauseEnd"></button>
+            </span>
+          </div>
         </div>
       </div>
     </section>
@@ -108,6 +115,10 @@
             <button id="rawTab" aria-pressed="false" data-word="raw"></button>
           </div>
           <button id="export" class="btn light" data-label="download"><svg><use href="#save"/></svg><span data-word="save"></span></button>
+        </div>
+        <div id="segments" hidden>
+          <select id="segment" data-label="segment"></select>
+          <span data-word="segmentHint"></span>
         </div>
         <div id="reader" tabindex="0" dir="auto"><span id="previous"></span><mark id="added"></mark><span id="empty"></span></div>
         <div class="reader-foot mono">

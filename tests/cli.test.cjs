@@ -27,9 +27,10 @@ test("real file, stdin and redirection yield identical diagnostics", () => {
   assert.deepEqual(run(["--json", "-"], capture), fromFile);
   assert.deepEqual(run(["--json"], capture), fromFile);
   assert.deepEqual(JSON.parse(fromFile.out), {
-    schemaVersion: 1, format: "sse", status: "complete", eventCount: 4, textBytes: 11,
+    schemaVersion: 1, format: "sse", status: "complete", eventCount: 4, segmentCount: 1, textBytes: 11,
     timing: { mode: "recorded", reason: null, durationMs: 1090, firstTextMs: 240,
-      longestGapMs: 820, longestGapEvent: 3 },
+      longestGapMs: 820, longestGapEvent: 3,
+      longestTextGapMs: 820, longestTextGapStartEvent: 2, longestTextGapEndEvent: 3 },
     issueCount: 0, issues: []
   });
   const summary = run(["--", "examples/pause.sse"]);
@@ -71,6 +72,47 @@ test("recovered text is explicit, exact, and separated from warnings", () => {
   assert.deepEqual(JSON.parse(issue.out).issues, [{ code: "incomplete", event: 3, line: 3 }]);
 });
 
+test("event arrivals can continue through a text pause without disclosing content", () => {
+  const source = [
+    { delta: "private-a" }, { model: "private-b" }, { delta: "\n" }, { delta: "" },
+    { delta: "private-c" }, { done: true }
+  ].map((obj, i) => JSON.stringify({ ...obj, t_ms: 1737001000000 + i * 250 })).join("\n");
+  const json = run(["--json"], source);
+  const t = JSON.parse(json.out).timing;
+  assert.equal(t.longestGapMs, 250);
+  assert.equal(t.longestTextGapMs, 1000);
+  assert.deepEqual([t.longestTextGapStartEvent, t.longestTextGapEndEvent], [1, 5]);
+  const simple = run([], source);
+  assert.match(simple.out, /longest text pause 1000 ms +#1 → #5/);
+  assert.doesNotMatch(json.out + simple.out, /private|1737001/);
+});
+
+test("multiple text segments require an explicit choice and preserve bytes and issue status", () => {
+  const source = 'data: {"delta":"茶\\n"}\n\ndata: [DONE]\n\ndata: [DONE]\n\ndata:  🌊\n\n';
+  const result = run(["--text"], source);
+  assert.equal(result.status, 1);
+  assert.equal(result.out, "");
+  assert.match(result.err, /2 text segments.*--segment.*--join/);
+  const json = run(["--json"], source);
+  assert.equal(JSON.parse(json.out).segmentCount, 2);
+  assert.doesNotMatch(json.out + result.err, /茶|🌊/);
+  for (const [flags, expected] of [[["--segment", "1"], "茶\n"], [["--segment", "2"], " 🌊"], [["--join"], "茶\n 🌊"]]) {
+    const text = run(["--text", ...flags], source);
+    assert.equal(text.out, expected);
+    assert.equal(text.status, 1);
+    assert.match(text.err, /issues/);
+  }
+  for (const flags of [["--segment"], ["--segment", "0"], ["--segment", "1.5"], ["--segment", "3"],
+    ["--segment", "1", "--join"], ["--join", "--segment", "2"], ["--segment", "1", "--segment", "2"], ["--join", "--join"]]) {
+    const bad = run(["--text", ...flags], source);
+    assert.equal(bad.status, 2);
+    assert.equal(bad.out, "");
+    assert.doesNotMatch(bad.err, /茶|🌊/);
+  }
+  assert.equal(run(["--json", "--segment", "1"], source).status, 2);
+  assert.equal(run(["--join"], source).status, 2);
+});
+
 test("partial clocks and plain captures suppress all simulated measurement fields", () => {
   for (const [source, reason] of [
     ['{"delta":"x","t_ms":20}\n{"done":true}', "partial_or_unordered"],
@@ -80,7 +122,8 @@ test("partial clocks and plain captures suppress all simulated measurement field
     const result = run(["--json"], source);
     assert.equal(result.status, 0);
     assert.deepEqual(JSON.parse(result.out).timing, {
-      mode: "simulated", reason, durationMs: null, firstTextMs: null, longestGapMs: null, longestGapEvent: null
+      mode: "simulated", reason, durationMs: null, firstTextMs: null, longestGapMs: null, longestGapEvent: null,
+      longestTextGapMs: null, longestTextGapStartEvent: null, longestTextGapEndEvent: null
     });
     assert.doesNotMatch(run(["-"], source).out, /\d+ ms/);
   }
@@ -91,7 +134,8 @@ test("distinguishes a zero gap from an unavailable one and retains every issue i
   assert.equal(JSON.parse(one.out).timing.longestGapMs, null);
   const ties = run(["--json"], '{"t_ms":17,"delta":"A"}\n{"t_ms":17,"done":true}');
   assert.deepEqual(JSON.parse(ties.out).timing, {
-    mode: "recorded", reason: null, durationMs: 0, firstTextMs: 0, longestGapMs: 0, longestGapEvent: 2
+    mode: "recorded", reason: null, durationMs: 0, firstTextMs: 0, longestGapMs: 0, longestGapEvent: 2,
+    longestTextGapMs: null, longestTextGapStartEvent: null, longestTextGapEndEvent: null
   });
   const source = "data: [DONE]\n\n" + "data: other\n\n".repeat(13);
   const summary = run([], source);

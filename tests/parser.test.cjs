@@ -55,7 +55,7 @@ test("diagnostics are built only from safe counters, codes and lines", () => {
   assert.doesNotMatch(diagnosis(tape, false, "zh"), /private/);
   assert.match(diagnosis(tape, false, "zh"), /时序来源 · 模拟时序/);
   const clean = parse(sample("orbit", "en").source);
-  assert.match(diagnosis(clean, true), /fictional demo\nEvents · 43\nIssues · 0$/);
+  assert.match(diagnosis(clean, true), /fictional demo\nEvents · 43\nIssues · 0\nLongest text pause · 895 ms · #18 → #20$/);
   assert.match(diagnosis(clean), /Timing · recorded/);
   assert.match(diagnosis(parse(sse("hi", "[DONE]"))), /simulated \(no timestamps\)/);
 });
@@ -227,10 +227,37 @@ test("both languages exercise the promised sample outcomes", () => {
     assert.equal(clean.status, "complete");
     assert.equal(clean.firstText, 310);
     assert.equal(clean.events[clean.gapIndex].gap, 820);
+    assert.equal(clean.textGap.ms, lang === "zh" ? 1013 : 895);
     const cut = parse(sample("cut", lang).source);
     assert.equal(cut.status, "open");
     assert.equal(cut.timing, "simulated");
     assert.ok(codes(cut).includes("invalid"));
     assert.equal(parse(sample("error", lang).source).status, "error");
   }
+});
+
+test("visible text can pause through metadata, blank and empty deltas", () => {
+  const source = jsonl({ t_ms: 0, delta: "Blue" }, { t_ms: 250, type: "metadata" },
+    { t_ms: 500, delta: " \n" }, { t_ms: 750, delta: "" },
+    { t_ms: 1000, delta: " pier" }, { t_ms: 1050, done: true });
+  const tape = parse(source);
+  assert.equal(tape.events[tape.gapIndex].gap, 250);
+  assert.deepEqual(tape.textGap, { start: 0, end: 4, ms: 1000 });
+  assert.equal(tape.text, "Blue \n pier");
+  assert.equal(parse(jsonl({ delta: "a" }, { delta: "b" })).textGap, null);
+  assert.equal(parse(jsonl({ delta: "a", t_ms: 20 }, { delta: "b", t_ms: 15 })).textGap, null);
+  assert.equal(parse(jsonl({ delta: "a", t_ms: 20 }, { delta: "b", t_ms: 25 }, { done: true })).textGap, null);
+  assert.equal(parse(jsonl({ delta: "a", t_ms: 0 }, { t_ms: 4, done: true })).textGap, null);
+  const same = parse(jsonl(...["a", "b", "c"].map(delta => ({ delta, t_ms: 9 }))));
+  assert.deepEqual(same.textGap, { start: 0, end: 1, ms: 0 });
+});
+
+test("response boundaries keep final text and prevent pauses across completed replies", () => {
+  const tape = parse(jsonl({ delta: "🧊", t_ms: 0 }, { done: true, response: "A", t_ms: 8 },
+    { done: true, t_ms: 9 }, { delta: "B", t_ms: 9000 }, { done: true, response: "C", t_ms: 9012 }));
+  assert.equal(tape.text, "🧊ABC");
+  assert.deepEqual(tape.textGap, { start: 3, end: 4, ms: 12 });
+  assert.deepEqual(tape.segments.map(s => [s.start, s.end, s.text]), [[0, 1, "🧊A"], [3, 4, "BC"]]);
+  assert.equal(parse(jsonl({ done: true, response: "A", t_ms: 0 }, { delta: "B", t_ms: 400 })).textGap, null);
+  assert.equal(parse('data: a\n\ndata: [DONE]\n\ndata: [DONE]\n\n').segments.length, 1);
 });

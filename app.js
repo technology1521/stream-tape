@@ -18,6 +18,7 @@
   const editor = $("editor");
   const field = $("input");
   const seek = $("seek");
+  const segmentPicker = $("segment");
   const space = document.createElement("div");
   space.className = "log-space";
   list.append(space);
@@ -52,6 +53,7 @@
   };
   const atEnd = () => count === tape.events.length;
   const current = () => tape.events[count - 1];
+  const segmentIndex = () => current()?.segment ?? 0;
   function caption(node, key) {
     node.title = label(key);
     node.setAttribute("aria-label", label(key));
@@ -185,14 +187,20 @@
     $("rawTab").setAttribute("aria-pressed", String(raw));
     $("textTab").setAttribute("aria-pressed", String(!raw));
     const event = current();
+    const index = segmentIndex();
+    const start = tape.segments[index]?.start || 0;
+    const before = tape.events[start - 1];
+    if (tape.segments.length > 1 && segmentPicker.selectedIndex !== index)
+      segmentPicker.selectedIndex = index;
     const end = event?.end || 0;
     const chunk = event?.text || "";
-    $("previous").textContent = raw ? event?.raw || "" : tape.text.slice(0, end - chunk.length);
+    $("previous").textContent = raw ? event?.raw || "" : tape.text.slice(before?.end || 0, end - chunk.length);
     $("added").textContent = raw ? "" : chunk;
-    $("empty").textContent = !event ? label(raw ? "waitRaw" : "start") : !raw && !end ? label("waiting") : "";
+    $("empty").textContent = !event ? label(raw ? "waitRaw" : "start") :
+      !raw && end === (before?.end || 0) ? label("waiting") : "";
     $("sourceInfo").textContent = [tape.format.toUpperCase(), tape.model].filter(Boolean).join("  /  ");
     $("characters").textContent = raw && event ? label("line") + " " + event.line :
-      (event?.total || 0).toLocaleString(lang) + " " + label("chars");
+      ((event?.total || 0) - (before?.total || 0)).toLocaleString(lang) + " " + label("chars");
     reader.scrollTop = raw ? 0 : reader.scrollHeight;
   }
 
@@ -274,10 +282,24 @@
     record = id === "local" ? local : makeSample(id, lang);
     tape = parsed || StreamTape.parse(record.source);
     let total = 0;
-    for (const event of tape.events) {
+    let segment = 0;
+    for (const [i, event] of tape.events.entries()) {
+      if (tape.segments[segment + 1]?.start === i) segment++;
+      event.segment = segment;
       event.chars = chars(event.text);
       total += event.chars;
       event.total = total;
+    }
+    const multiple = tape.segments.length > 1;
+    $("segments").hidden = !multiple;
+    caption($("export"), multiple ? "downloadSegment" : "download");
+    segmentPicker.replaceChildren();
+    if (multiple) {
+      const options = document.createDocumentFragment();
+      tape.segments.forEach((_, i) => {
+        options.append(new Option(label("segment") + " " + (i + 1) + " / " + tape.segments.length, i + 1));
+      });
+      segmentPicker.append(options);
     }
     raw = false;
     issueIndex = 0;
@@ -308,6 +330,17 @@
       tape.events[tape.gapIndex]?.gap ?? 0 : null);
     $("gap").disabled = tape.gapIndex < 0;
     $("gap").title = label(timed ? "jumpGap" : "noTime");
+    const textGap = tape.textGap;
+    $("textPauseValue").textContent = textGap && textGap.ms < 10000 ? textGap.ms + " ms" : interval(textGap?.ms ?? null);
+    $("textPause").title = label(!timed ? "noTime" : textGap ? "textPauseHint" : "needText");
+    $("pauseRange").hidden = !textGap;
+    for (const side of ["start", "end"]) {
+      const key = side === "start" ? "pauseStart" : "pauseEnd";
+      const button = $(key);
+      button.textContent = textGap ? "#" + (textGap[side] + 1) : "";
+      button.title = label(key);
+      button.setAttribute("aria-label", label(key) + " " + button.textContent);
+    }
     $("deltaLabel").textContent = label(timed ? "actualGap" : "simulatedGap");
     $("export").disabled = !tape.text;
     showIssue();
@@ -506,6 +539,8 @@
   $("prev").onclick = () => { pause(); jump(count - 1); };
   $("next").onclick = () => { pause(); jump(count + 1); };
   $("gap").onclick = () => { pause(); jump(tape.gapIndex + 1, true); };
+  $("pauseStart").onclick = () => { pause(); jump(tape.textGap.start + 1, true); };
+  $("pauseEnd").onclick = () => { pause(); jump(tape.textGap.end + 1, true); };
   $("end").onclick = () => { pause(); jump(tape.events.length); };
   $("findIssue").onclick = () => {
     pause();
@@ -517,7 +552,16 @@
   };
   $("rawTab").onclick = () => { raw = true; renderReader(); };
   $("textTab").onclick = () => { raw = false; renderReader(); };
-  $("export").onclick = () => saveFile(new Blob([tape.text], { type: "text/plain;charset=utf-8" }), "stream-tape.txt");
+  segmentPicker.onchange = () => {
+    pause();
+    raw = false;
+    jump(tape.segments[segmentPicker.selectedIndex].end + 1, true);
+  };
+  $("export").onclick = () => {
+    const index = segmentIndex();
+    const name = tape.segments.length > 1 ? "stream-tape-" + (index + 1) + ".txt" : "stream-tape.txt";
+    saveFile(new Blob([tape.segments[index].text], { type: "text/plain;charset=utf-8" }), name);
+  };
   function saveFile(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

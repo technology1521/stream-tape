@@ -2,7 +2,7 @@
 
 **[Replay the demo](https://technology1521.github.io/stream-tape/?lang=en)** · [简体中文](README.zh-CN.md) · [Offline HTML](https://github.com/technology1521/stream-tape/releases/latest/download/stream-tape.html) · [Download ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [Example capture](examples/pause.sse) · [MIT](LICENSE)
 
-**Replay an AI response one event at a time.** Drop in SSE or JSONL, find the longest pause and attach a redacted timeline to a GitHub issue.
+**Replay an AI response one event at a time.** Drop in SSE or JSONL, compare event gaps with pauses in visible text and attach a redacted timeline to a GitHub issue.
 
 ![Stream Tape replaying a story, with an 820 ms pause in the event log](docs/preview.png)
 
@@ -13,9 +13,9 @@
 ### Try it in 30 seconds
 
 1. Download the repository ZIP, extract it, and open **index.html** in a modern browser. Keep the files together. No install, server, API key or internet connection is required.
-2. Press **Play**. Select **Longest gap** to land on the event immediately after the 820 ms pause. Click **Raw event** to see the corresponding source.
+2. Press **Play**. Select **Longest gap** to reach event 20, after an 820 ms gap. Under **Longest text pause**, select **#18** or **#20**. Event 19 contains only whitespace, so visible text paused for 895 ms in the English demo. Open **Raw event** to inspect the source.
 3. Open the title menu and choose **Signal cut short**. The inspector keeps the readable prefix when the final JSON object breaks. **Observatory overload** shows a server error instead.
-4. Drag in your own file or choose **Import stream** to paste a capture. **Save .txt** always exports the entire recovered transcript, even while paused.
+4. Drag in your own file or choose **Import stream** to paste a capture. **Save .txt** exports the full current text segment, even while paused. If more text follows an end marker, use the **Text segment** menu to inspect and save each segment separately. Playback updates the selection.
 
 Use **←** and **→** to step through events, or drag the time cursor to seek. **Space** toggles playback when the page background has focus. Adjust playback speed from 0.25× to 8×.
 
@@ -25,9 +25,11 @@ Open [the 820 ms pause](https://technology1521.github.io/stream-tape/#sample=orb
 
 ![Fictional stream with first text at 310 ms and an 820 ms gap between events 19 and 20](docs/issue.png)
 
-The green dot marks the first event containing text. The orange bracket spans the longest wait between consecutive events, including non-text events. Both use the first captured event as time zero. Waiting before that event is unknown. Untimed or out-of-order captures show event order and leave measurements blank. Tied timestamps can give a measured **0 ms**.
+The green dot marks the first event containing text. The orange bracket spans the longest wait between consecutive events of any kind. The blue bracket spans the longest pause between consecutive updates containing non-whitespace text in the same segment. Metadata, empty updates and whitespace can arrive during a pause. Saved text preserves whitespace. At least two qualifying updates are needed. Ties use the earliest pair.
 
-The report includes relative timing, event positions, counts and fixed labels. Markdown groups diagnostics by code and first occurrence. It excludes requests, text, model names, file paths, error details and absolute timestamps. PNG ticks have equal height regardless of text length. Review timing patterns before sharing. The full transcript is available separately from **Save .txt**.
+For example, imagine text at 0 and 1000 ms, with metadata at 250, 500 and 750 ms. The longest event gap is **250 ms**. The text pause is **1000 ms**, from event 1 to event 5. The first captured event sets time zero. Earlier waiting is unknown. Missing or out-of-order timestamps leave measurements blank. Tied timestamps can give a measured **0 ms**.
+
+The report includes relative timing, event positions, counts and fixed labels. Markdown groups diagnostics by code and first occurrence. It excludes requests, text, model names, file paths, error details and absolute timestamps. PNG ticks have equal height regardless of text length. Review timing patterns before sharing.
 
 For an exact four-event reproduction, import [pause.sse](examples/pause.sse) and compare the [Markdown output](examples/issue.md). You can also generate it offline from the source ZIP.
 
@@ -48,15 +50,19 @@ node cli.cjs --text examples/pause.sse > recovered.txt
 
 The first command reports **4 events**, first text at **240 ms** and an **820 ms** gap before event 3. The second command intentionally exits with code 1. Its [sample JSONL](examples/incomplete.jsonl) ends early at event 3, line 3. The third command writes exactly `Hello world` to stdout with no added newline. Use a new destination file when redirecting output.
 
+If a capture has multiple text segments, `--text` alone exits with code 1, leaves stdout empty and explains the choices on stderr. Use `node cli.cjs --text --segment 2 capture.sse` to recover the second segment, or `--text --join` to concatenate all segments without a separator. Both keep exit code 1 for the `afterEnd` issues. An invalid segment number exits with code 2.
+
 To read a pipe, pass `-` or omit the path. For example, in a POSIX shell use `cat examples/pause.sse | node cli.cjs --json -`. In PowerShell use `Get-Content -Raw -Encoding utf8 examples/pause.sse | node cli.cjs --json -`. Supplying the file directly avoids shell encoding or line-ending conversions. Pass `--` before a filename starting with a dash.
 
 | Exit | Meaning | Output |
 | --- | --- | --- |
 | `0` | Complete capture or help | Summary, Markdown, JSON, text or help on stdout |
-| `1` | Parsed with issues, including a missing end marker or server error | Usable report on stdout. In `--text` mode, recovered text goes to stdout and a warning to stderr |
+| `1` | Parsed with issues, including a missing end marker or server error | Report on stdout. Text mode warns on stderr and outputs text only when the segment choice is clear |
 | `2` | Bad arguments, unreadable input, invalid UTF-8, no usable input, exceeded limits or output failure | For input and usage errors stdout stays empty. With `--json`, stderr contains a single error object |
 
 Default output and `--json` exclude paths, model names, raw text, absolute timestamps and server error details. The summary shows up to 10 issues. JSON schema version 1 includes every issue as `{code, event, line}` with one-based positions. For recorded timing, `durationMs` and `firstTextMs` start at the first event. `longestGapEvent` is the event immediately after the longest gap. When timestamps are missing, partial or out of order, `timing.mode` is `simulated` and the measured fields are `null`.
+
+`segmentCount` counts segments with recovered text. `textBytes` covers all segments. The `timing` fields `longestTextGapMs`, `longestTextGapStartEvent` and `longestTextGapEndEvent` give the duration and both one-based endpoints, or `null` when unavailable.
 
 Only `--text` emits the recovered transcript. Treat this output as private, including in automated logs. The CLI reads one local file or buffers stdin until EOF, up to 2 MiB and 12,000 events. It never contacts a service. Run `node cli.cjs --help` for syntax.
 
@@ -66,11 +72,11 @@ Open the [820 ms pause](https://technology1521.github.io/stream-tape/#sample=orb
 
 For a local file, append `#sample=orbit&event=20&lang=en` to the address of `index.html`. Use `orbit`, `cut` or `error` with a one-based event number. Event 0 means the start before the first event. Language is optional. Use `en` or `zh` to pin the sample text and event numbering. The two translations can have different event counts. Invalid links show a notice and leave the current view in place, or open the default example on a fresh load.
 
-**Copy diagnostics** works on both demos and imported captures. It copies the timing source, event count, issue count and one entry per issue. For example, `#2 · L3 · error` means event 2 begins on line 3 and reports a stream error. The summary excludes the file name, model name, original text and server error details. Imported captures never get a share link. The app sends no capture data to a URL or network. If clipboard access is unavailable, select the text in the dialog and copy it manually. **Save .txt** still saves the full transcript.
+**Copy diagnostics** works on both demos and imported captures. It copies the timing source, event and issue counts, the longest text pause and its endpoints when available, and one entry per issue. For example, `#2 · L3 · error` means event 2 begins on line 3 and reports a stream error. The summary excludes the file name, model name, original text and server error details. Imported captures never get a share link. The app sends no capture data to a URL or network. If clipboard access is unavailable, select the text in the dialog and copy it manually.
 
 ### Give a capture its timing
 
-An ordinary SSE body contains the event sequence but often loses the arrival times. In that case the player labels the timeline **Simulated** and leaves the first-text and longest-gap measurements blank.
+An ordinary SSE body contains the event sequence but often loses the arrival times. In that case the player labels the timeline **Simulated** and leaves first text, event gap and text pause blank.
 
 To retain timing in a capture you control, add an integer `t_ms` to each JSON object, or put a `: t_ms=…` comment **inside every SSE block**, including the final marker. The comment takes precedence. Use nonnegative, nondecreasing arrival times in milliseconds. A blank line ends each block.
 
@@ -104,7 +110,11 @@ The chart shows text volume in Unicode code points. Height is square-root scaled
 
 A finish reason, a missing end marker, early termination, malformed JSON and a server error have distinct diagnostics. The inspector attempts to recover an unterminated final SSE block and flags it for review. Inspect the original event for unsupported fields such as tool arguments. Raw view normalizes line endings.
 
-Use one response at a time, in UTF-8, up to **2 MiB and 12,000 events**. A screenshot, HAR, JSON array or whole terminal transcript needs to be converted to SSE or one JSON object per line first. Stream Tape reads existing captures. It never calls a model. Input stays in the current page's memory and the app includes no analytics, remote fonts or storage.
+An explicit end marker such as `[DONE]`, `response.completed`, `message_stop` or `done: true` ends a segment. Final text on that event stays in the segment. Later events stay in the log with `afterEnd` warnings, including a trailing unfinished reply. Repeated markers alone add no text segment. A finish reason alone does not split the text.
+
+For generic JSONL with a `response` field, each value adds text, including the value on a `done: true` line. If your recorder repeats the full answer there, the export can repeat it too. Check the last raw event and the format used by your recorder before removing a repetition.
+
+Use UTF-8, up to **2 MiB and 12,000 events** per capture. A screenshot, HAR, JSON array or whole terminal transcript needs to be converted to SSE or one JSON object per line first. Stream Tape reads existing captures. It never calls a model. Input stays in the current page's memory and the app includes no analytics, remote fonts or storage.
 
 ### Development
 

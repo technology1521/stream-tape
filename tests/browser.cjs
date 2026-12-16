@@ -202,6 +202,48 @@ const assert = require("node:assert/strict");
     await click("#closeIssue");
     console.log("Paste, timestamp detection, literal markup, full UTF-8 download and language switching passed.");
 
+    const quiet = [{ delta: "private-a" }, { type: "metadata" }, { delta: "\n" }, { delta: "" },
+      { delta: "private-b" }, { done: true }].map((obj, i) =>
+        JSON.stringify({ ...obj, t_ms: 1749999800000 + 250 * i })).join("\n");
+    await paste(quiet);
+    assert.equal(await text("#gapValue"), "250 ms");
+    assert.equal(await text("#textPauseValue"), "1000 ms");
+    await click("#pauseStart");
+    assert.equal(await text("#count"), "1 / 6");
+    assert.equal(await text("#reader"), "private-a");
+    await click("#pauseEnd");
+    assert.equal(await text("#count"), "5 / 6");
+    assert.equal(await text("#reader"), "private-a\nprivate-b");
+    await click("#copyReport");
+    assert.match(await copied(), /1000 ms · #1 → #5/);
+    assert.doesNotMatch(await copied(), /17499998|private/);
+    await click("#lang");
+    await click("#openIssue");
+    assert.match(await page.inputValue("#markdown"), /最长文字停顿 \| 1000 ms \| 事件 1 → 5/);
+    assert.doesNotMatch(await page.inputValue("#markdown"), /17499998|private/);
+    await click("#closeIssue");
+    await click("#lang");
+    await paste("data: Blue pier.\n\ndata: [DONE]\n\ndata: Red bridge.\n\ndata: [DONE]\n\n");
+    assert.ok(await page.isHidden("#pauseRange"));
+    assert.equal(await text("#textPauseValue"), "—");
+    assert.equal(await page.inputValue("#segment"), "2");
+    assert.equal(await text("#reader"), "Red bridge.");
+    assert.equal((await saveReport("#export", "stream-tape-2.txt")).toString(), "Red bridge.");
+    await page.selectOption("#segment", "1");
+    assert.equal(await text("#reader"), "Blue pier.");
+    assert.equal(await text("#count"), "2 / 4");
+    await click("#lang");
+    assert.equal(await page.inputValue("#segment"), "1");
+    assert.equal((await saveReport("#export", "stream-tape-1.txt")).toString(), "Blue pier.");
+    await click("#next");
+    assert.equal(await page.inputValue("#segment"), "2");
+    assert.equal(await text("#reader"), "Red bridge.");
+    await click("#lang");
+    await page.setViewportSize({ width: 320, height: 850 });
+    assert.ok(await page.locator("#segments").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.setViewportSize({ width: 1280, height: 850 });
+    console.log("Text pause endpoints, redacted numbers and separate response downloads passed.");
+
     await paste("This is not a stream.");
     assert.match(await text("#problem"), /No SSE data/);
     await page.setInputFiles("#file", {
@@ -210,6 +252,7 @@ const assert = require("node:assert/strict");
     });
     await page.waitForSelector("#editor", { state: "hidden" });
     assert.equal(await text("#reader"), "file");
+    assert.ok(await page.isHidden("#segments"));
     assert.equal(await text("#mode"), "Simulated");
     assert.ok(await page.isDisabled("#gap"));
     await page.evaluate(() => {
@@ -221,6 +264,10 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(() => document.querySelector("#count").textContent === "12000 / 12000");
     assert.ok(await page.locator("#list .row").count() < 40);
     assert.equal(await text("#list .row[aria-current=true] span:first-child"), "12000");
+    await page.setViewportSize({ width: 320, height: 850 });
+    assert.ok(await page.locator("#list .row[aria-current=true] span:first-child")
+      .evaluate(el => el.scrollWidth <= el.clientWidth + 1), "Five-digit event number must fit on a phone");
+    await page.setViewportSize({ width: 1280, height: 850 });
     const track = await page.locator("#seek").boundingBox();
     await page.mouse.click(track.x + track.width / 2, track.y + 8);
     const position = parseInt(await text("#count"), 10);

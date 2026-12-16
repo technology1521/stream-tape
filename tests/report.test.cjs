@@ -37,6 +37,27 @@ test("four-event capture starts at its first event and matches the public report
   for (const value of ["240 ms", "820 ms", "1090 ms", "Event 2 → 3"]) assert.ok(labels.includes(value));
 });
 
+test("text pause marks both endpoints, skips metadata, and stays inside a segment", () => {
+  const capture = (word, t) => asLines([
+    { t_ms: t, delta: word }, { t_ms: t + 250, type: word }, { t_ms: t + 500, delta: " " },
+    { t_ms: t + 750, done: true, response: word }, { t_ms: t + 9000, delta: word }
+  ]);
+  const a = report(capture("private-a", 1720000000000));
+  const b = report(capture("long-private-b", 1830000000000));
+  assert.equal(a.markdown, b.markdown);
+  assert.deepEqual(commands(a), commands(b));
+  assert.match(a.markdown, /Longest text pause \| 750 ms \| Event 1 → 4/);
+  assert.match(a.markdown, /Text pause window · 0 ms → 750 ms/);
+  assert.match(a.markdown, /Longest gap \| 8250 ms \| Event 4 → 5/);
+  assert.doesNotMatch(a.markdown + JSON.stringify(commands(a)), /private|1720000|1830000/);
+  const labels = commands(a).filter(op => op[0] === "fillText").map(op => op[1]);
+  for (const value of ["750 ms", "8250 ms", "Event 1 → 4", "Event 4 → 5"]) assert.ok(labels.includes(value));
+  const ties = report(asLines([{ t_ms: 1, delta: "a" }, { t_ms: 1, delta: "b" }]));
+  assert.match(ties.markdown, /Longest text pause \| 0 ms \| Event 1 → 2/);
+  const split = report(asLines([{ t_ms: 1, done: true, response: "a" }, { t_ms: 55, delta: "b" }]));
+  assert.match(split.markdown, /Longest text pause \| — \| —/);
+});
+
 test("SSE contents, paths, error details and clock origins cannot change either artifact", () => {
   function stream(name, base) {
     return [

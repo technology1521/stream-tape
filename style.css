@@ -147,15 +147,22 @@ select { inset: 0; width: 100%; height: 100%; position: absolute; opacity: 0 }
 #toggle { width: 54px; height: 54px; background: var(--orange); color: #171f19; border-color: transparent }
 #toggle svg { width: 24px; height: 24px }
 .speed-pick { padding: 8px 11px; background: #f0f0e8; border-radius: 7px; font-size: 15px; font-weight: 600; margin-left: 5px }
-.details { display: flex; align-items: center; gap: clamp(15px, 3vw, 48px) }
+.details { display: flex; align-items: center; gap: clamp(15px, 2vw, 32px) }
 .details > * { display: grid; gap: 4px; text-align: left; justify-items: start; font-size: 18px; font-weight: 600; white-space: nowrap }
-.details > * + * { border-left: 1px solid var(--border); padding-left: clamp(15px, 3vw, 48px) }
+.details > * + * { border-left: 1px solid var(--border); padding-left: clamp(15px, 2vw, 32px) }
 .details small, .columns { color: var(--quiet); font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: .7px }
 #gap { grid-template-columns: auto auto; column-gap: 8px; opacity: 1 }
 #gap small { grid-column: 1/-1 }
 #gap svg { width: 16px; height: 16px }
 #gap:disabled svg { visibility: hidden }
 #gap:enabled .mono { text-decoration: underline; text-decoration-color: #98a59e; text-underline-offset: 3px }
+#textPause { grid-template-columns: auto auto; align-items: center; column-gap: 9px }
+#textPause small { grid-column: 1/-1 }
+#pauseRange { display: flex; align-items: center; gap: 4px; color: #145d80; font-size: 14px }
+#pauseRange button { text-decoration: underline; text-underline-offset: 3px; padding: 5px 1px; margin-block: -5px }
+#pauseRange button:hover { color: #ab3608 }
+#segments { display: flex; align-items: center; gap: 12px; padding: 8px 16px; font-size: 13px; background: #eef5e9; color: #2c4938 }
+#segment { position: static; width: auto; max-width: 60%; height: 32px; opacity: 1; background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding-inline: 6px }
 #issues { margin-top: 16px; padding: 12px 18px; display: flex; align-items: center; gap: 11px; color: #743109; background: #ffeedb; border-color: #dfbf9a; font-size: 14px; border-radius: 10px }
 #notice { overflow-wrap: anywhere }
 #findIssue { flex: none; margin-left: auto; height: 32px; padding: 0 10px; border-color: #dbbf9d }
@@ -259,6 +266,12 @@ pre { overflow-x: auto; margin-bottom: 0 }
   .card-head, .columns, .row, .reader-foot { padding-inline: 16px }
   .tabs { gap: 14px }
 }
+@media (min-width: 821px) and (max-width: 1070px) {
+  .details { gap: 12px }
+  .details > * { font-size: 15px }
+  .details > * + * { padding-left: 12px }
+  .transport { padding-inline: 16px; flex-wrap: wrap; justify-content: space-around; padding-block: 12px }
+}
 @media (max-width: 820px) {
   .inspection { grid-template-columns: 1fr }
   .meter { padding-inline: 20px; grid-template-columns: 190px 1fr; gap: 20px }
@@ -308,7 +321,7 @@ pre { overflow-x: auto; margin-bottom: 0 }
   .axes, #ruler { font-size: 10px; line-height: 13px }
   .buttons { gap: 11px }
   .speed-pick { margin: 0; padding-inline: 8px; gap: 5px }
-  .details { justify-content: space-between; gap: 5px }
+  .details { justify-content: space-between; gap: 5px; flex-wrap: wrap }
   .details > * { font-size: 15px }
   .details small { font-size: 10px; letter-spacing: .3px }
   #gap { column-gap: 3px }
@@ -319,9 +332,12 @@ pre { overflow-x: auto; margin-bottom: 0 }
   .card-head { height: 53px }
   .card-head h2, .tabs button { font-size: 15px }
   .card-head .btn { padding-inline: 8px; font-size: 12px }
-  .columns, .row { grid-template-columns: 31px 65px minmax(36px,1fr) 61px; gap: 6px; padding-inline: 13px }
+  .columns, .row { grid-template-columns: 40px 65px minmax(36px,1fr) 61px; gap: 6px; padding-inline: 13px }
   .row { font-size: 12px }
   .details > * { max-width: 34%; white-space: normal; overflow-wrap: anywhere }
+  #textPause { display: flex; width: 100%; max-width: none; justify-content: space-between; flex-wrap: wrap; margin-top: 6px; border-top: 1px solid var(--border) !important; padding-top: 9px !important }
+  #pauseRange { font-size: 13px }
+  #segments { padding-inline: 10px; font-size: 12px; gap: 8px }
   .duration { overflow-wrap: anywhere; max-width: 100% }
   dialog { padding: 17px }
   .modal-actions { gap: 7px }

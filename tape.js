@@ -176,6 +176,12 @@
     let elapsed = 0;
     let longest = 0;
     let gapIndex = -1;
+    let textGap = null;
+    let previousText = -1;
+    const text = output.join("");
+    const segments = [];
+    let start = 0;
+    let offset = 0;
     for (const [i, event] of events.entries()) {
       if (recorded) elapsed = event.timestamp - events[0].timestamp;
       else if (i) elapsed += Math.min(600, 95 + 11 * event.text.length);
@@ -185,12 +191,27 @@
         longest = event.gap;
         gapIndex = i;
       }
+      // Control events and whitespace do not resume visible output. Count
+      // any final delta before resetting at the response boundary.
+      if (recorded && /\S/u.test(event.text)) {
+        if (previousText >= 0) {
+          const ms = elapsed - events[previousText].at;
+          if (!textGap || ms > textGap.ms) textGap = { start: previousText, end: i, ms };
+        }
+        previousText = i;
+      }
+      if (event.kind === "done" || i === last) {
+        if (event.end > offset) segments.push({ start, end: i, text: text.slice(offset, event.end) });
+        start = i + 1;
+        offset = event.end;
+        previousText = -1;
+      }
     }
     const status = error ? "error" : incomplete ? "incomplete" : !terminal ?
       (finish ? "finishOnly" : "open") : issues.length ? "review" : "complete";
     return {
       events, issues, model, status, format,
-      text: output.join(""),
+      text, segments, textGap,
       timing: recorded ? "recorded" : hasTime ? "mixed" : "simulated",
       duration: elapsed,
       firstText: recorded && firstTextIndex >= 0 ? events[firstTextIndex].at : null,
@@ -237,6 +258,14 @@
   // Start with a small allowlist. No original fields or free-form strings
   // from the capture are included, even if the parser grows new features.
   const codes = ["afterEnd", "framing", "invalid", "error", "incomplete", "finishOnly", "missingEnd", "noText"];
+  function measuredTextGap(tape) {
+    const gap = tape.textGap;
+    if (tape.timing !== "recorded" || !gap) return null;
+    const { start, end } = gap;
+    if (!Number.isInteger(start) || !Number.isInteger(end) ||
+        start < 0 || end <= start || end >= tape.events.length) return null;
+    return { start, end, ms: tape.events[end].at - tape.events[start].at };
+  }
   function diagnosis(tape, isDemo = false, lang = "en") {
     const zh = lang === "zh";
     const timing = isDemo ? (tape.timing === "recorded" ? ["fictional demo", "示例时序"] :
@@ -249,6 +278,9 @@
       (zh ? "事件数 · " : "Events · ") + tape.events.length,
       (zh ? "异常数 · " : "Issues · ") + tape.issues.length
     ];
+    const gap = measuredTextGap(tape);
+    if (gap) lines.push((zh ? "最长文字停顿" : "Longest text pause") + " · " +
+      gap.ms + " ms · #" + (gap.start + 1) + " → #" + (gap.end + 1));
     for (const { code, index } of tape.issues) {
       const line = tape.events[index]?.line;
       if (Number.isSafeInteger(index) && Number.isSafeInteger(line)) {
@@ -279,6 +311,7 @@
       partial: tape.timing === "mixed",
       duration: timed ? times.at(-1) : null,
       gap: next >= 0 ? times[next] - times[next - 1] : null,
+      textGap: measuredTextGap(tape),
       issues: tape.issues.length
     };
   }
@@ -301,17 +334,22 @@
     const note = r.timed ?
       t("Time starts at event 1. Any earlier wait is unknown.", "从第 1 个事件起算。此前等待时间未知。") :
       t("Event order only. No measured times are available.", "仅展示事件顺序，无法计算实测时间。");
-    const labels = [t("First text", "首段文本"), t("Longest gap", "最长间隔"), t("Total duration", "总时长")];
-    const values = [ms(r.times[r.first]), ms(r.gap), ms(r.duration)];
-    const details = [first, pair, event(0) + (r.count > 1 ? " → " + r.count : "")];
+    const pause = r.textGap;
+    const labels = [t("First text", "首段文本"), t("Longest gap", "最长事件间隔"),
+      t("Longest text pause", "最长文字停顿"), t("Total duration", "总时长")];
+    const values = [ms(r.times[r.first]), ms(r.gap), ms(pause?.ms), ms(r.duration)];
+    const details = [first, pair, pause ? event(pause.start) + " → " + (pause.end + 1) : "—",
+      event(0) + (r.count > 1 ? " → " + r.count : "")];
     const lines = [
       t("### Stream Tape · Stream timing", "### Stream Tape · 流式时序"),
       "", "**" + r.format + " · " + source + "**", "", count, "",
       t("| Metric | Time | Event |", "| 指标 | 时间 | 事件 |"), "| --- | ---: | --- |"
     ];
     labels.forEach((label, i) => lines.push("| " + [label, values[i], details[i]].join(" | ") + " |"));
-    if (r.next >= 0) lines.push("", t("Gap window", "停顿区间") + " · " +
+    if (r.next >= 0) lines.push("", t("Event gap window", "事件间隔区间") + " · " +
       ms(r.times[r.next - 1]) + " → " + ms(r.times[r.next]));
+    if (pause) lines.push("", t("Text pause window", "文字停顿区间") + " · " +
+      ms(r.times[pause.start]) + " → " + ms(r.times[pause.end]));
     if (r.issues) {
       lines.push("", t("| Issue code | Count | First event |", "| 异常代码 | 次数 | 首次出现的事件 |"), "| --- | ---: | ---: |");
       for (const [code, group] of r.groups) {
@@ -351,12 +389,13 @@
     text("Stream Tape", 157, 82, 48, paper, 373);
     text(r.format + "   /   " + source, 1528, 84, 31, mint, 955, "right");
     rect(72, 145, 1456, 2, "#395a51");
-    const colors = [mint, orange, paper];
+    const blue = "#8edbff";
+    const colors = [mint, orange, blue, paper];
     for (let i = 0; i < labels.length; i++) {
-      const x = 74 + i * 500;
-      text(labels[i], x, 209, 31, quiet, 440);
-      text(values[i], x - 3, 301, 80, colors[i], 446, "left", mono);
-      text(details[i], x, 379, 29, paper, 446);
+      const x = 74 + i * 369;
+      text(labels[i], x, 209, 30, quiet, 335);
+      text(values[i], x - 3, 301, 69, colors[i], 344, "left", mono);
+      text(details[i], x, 379, 28, paper, 336);
     }
     rect(72, 442, 1456, 290, dark);
     const left = 116, span = 1368;
@@ -377,6 +416,11 @@
         rect((a + b) / 2 - 77, y - 23, 154, 46, "#332e20");
         text(ms(r.gap), (a + b) / 2, y, 27, orange, 145, "center", mono);
       }
+    }
+    if (r.textGap?.ms > 0) {
+      const a = pos(r.textGap.start), b = pos(r.textGap.end);
+      rect(a, y + 53, b - a, 5, blue);
+      for (const edge of [a, b]) rect(edge - 3, y + 38, 6, 20, blue);
     }
     if (r.first >= 0) {
       const x = pos(r.first);

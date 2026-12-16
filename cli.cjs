@@ -8,13 +8,15 @@ const { parse, issueReport, MAX_BYTES, MAX_EVENTS } = require("./tape.js");
 const help = [
   "Stream Tape · Inspect one local SSE or JSONL capture",
   "",
-  "  node cli.cjs [--json | --text | --markdown [--lang en|zh]] [--] <file | ->",
+  "  node cli.cjs [--json | --text [--segment N | --join] | --markdown [--lang en|zh]] [--] <file | ->",
   "  node cli.cjs --help",
   "",
   "  <file>     Read a local UTF-8 file. Use -- before a name starting with a dash.",
   "  -          Read stdin. A pipe or input redirection also works without a path.",
   "  --json     Print machine-readable diagnostics without transcript or raw events.",
   "  --text     Write only the recovered transcript to stdout, without an extra newline.",
+  "  --segment N  With --text, select one text segment by number (starting at 1).",
+  "  --join       With --text, concatenate all segments without a separator.",
   "  --markdown Print a redacted issue report. Choose --lang en (default) or --lang zh.",
   "",
   "Default output is a short summary. Non-recorded timing has no measured values.",
@@ -31,6 +33,7 @@ const errors = {
   tooMany: "Input exceeds 12,000 events.",
   empty: "The capture is empty.",
   noData: "No SSE data fields or JSONL events found.",
+  segment: "No such text segment. Check segmentCount in --json.",
   failed: "Could not inspect this capture."
 };
 
@@ -39,12 +42,20 @@ function options(args) {
   let path;
   let positional = false;
   let lang;
+  let segment;
+  let join = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (!positional && arg === "--") positional = true;
     else if (!positional && arg === "--lang") {
       if (lang || !["en", "zh"].includes(args[i + 1])) throw new Error("usage");
       lang = args[++i];
+    } else if (!positional && arg === "--segment") {
+      if (segment || join || !/^[1-9]\d{0,4}$/.test(args[i + 1])) throw new Error("usage");
+      segment = Number(args[++i]);
+    } else if (!positional && arg === "--join") {
+      if (join || segment) throw new Error("usage");
+      join = true;
     } else if (!positional && ["--json", "--text", "--markdown"].includes(arg)) {
       if (mode !== "summary") throw new Error("usage");
       mode = arg.slice(2);
@@ -57,7 +68,8 @@ function options(args) {
   }
   if (path === undefined && (positional || process.stdin.isTTY)) throw new Error("usage");
   if (lang && mode !== "markdown") throw new Error("usage");
-  return { mode, path: path ?? "-", lang };
+  if ((segment || join) && mode !== "text") throw new Error("usage");
+  return { mode, path: path ?? "-", lang, segment, join };
 }
 
 async function readCapture(path) {
@@ -99,6 +111,7 @@ function diagnostics(tape) {
     format: tape.format,
     status: tape.status,
     eventCount: tape.events.length,
+    segmentCount: tape.segments.length,
     textBytes: Buffer.byteLength(tape.text, "utf8"),
     timing: {
       mode: recorded ? "recorded" : "simulated",
@@ -106,7 +119,10 @@ function diagnostics(tape) {
       durationMs: recorded ? tape.duration : null,
       firstTextMs: recorded ? tape.firstText : null,
       longestGapMs: gap?.gap ?? null,
-      longestGapEvent: gap ? Math.max(1, tape.gapIndex) + 1 : null
+      longestGapEvent: gap ? Math.max(1, tape.gapIndex) + 1 : null,
+      longestTextGapMs: tape.textGap?.ms ?? null,
+      longestTextGapStartEvent: tape.textGap ? tape.textGap.start + 1 : null,
+      longestTextGapEndEvent: tape.textGap ? tape.textGap.end + 1 : null
     },
     issueCount: tape.issues.length,
     issues: tape.issues.map(({ code, index }) => ({ code, event: index + 1, line: tape.events[index].line }))
@@ -117,13 +133,16 @@ function summary(report) {
   const t = report.timing;
   const lines = [
     "Stream Tape  |  " + report.format.toUpperCase() + "  |  " + report.status,
-    "Events   " + report.eventCount + "  ·  " + report.textBytes + " recovered UTF-8 bytes"
+    "Events   " + report.eventCount + "  ·  " + report.textBytes + " recovered UTF-8 bytes" +
+      "  ·  " + report.segmentCount + " text segment" + (report.segmentCount === 1 ? "" : "s")
   ];
   if (t.mode === "recorded") {
     const ms = value => value === null ? "n/a" : value + " ms";
     lines.push("Timing   recorded from first event  ·  " + ms(t.durationMs) + " total",
       "         first text " + ms(t.firstTextMs) + "  ·  longest gap " + ms(t.longestGapMs) +
-      (t.longestGapEvent ? " before #" + t.longestGapEvent : ""));
+      (t.longestGapEvent ? " before #" + t.longestGapEvent : ""),
+      "         longest text pause " + ms(t.longestTextGapMs) +
+      (t.longestTextGapStartEvent ? "  #" + t.longestTextGapStartEvent + " → #" + t.longestTextGapEndEvent : ""));
   } else {
     const reason = t.reason === "no_timestamps" ? "no timestamps" : "partial or unordered timestamps";
     lines.push("Timing   simulated (" + reason + ")  ·  no measured timings");
@@ -152,7 +171,14 @@ async function main(args) {
       return;
     }
     if (mode === "text") {
-      process.stdout.write(tape.text);
+      if (config.segment && config.segment > tape.segments.length) throw new Error("segment");
+      if (tape.segments.length > 1 && !config.segment && !config.join) {
+        process.stderr.write("Found " + tape.segments.length + " text segments. No text written. " +
+          "Use --text --segment N (1–" + tape.segments.length + ") or --text --join to concatenate them.\n");
+        process.exitCode = 1;
+        return;
+      }
+      process.stdout.write(config.segment ? tape.segments[config.segment - 1].text : tape.text);
       if (tape.issues.length) process.stderr.write("Capture has issues. Check --json before using recovered text.\n");
       return;
     }
