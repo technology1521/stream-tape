@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parse, countAt, MAX_BYTES, MAX_EVENTS } = require("../tape.js");
+const { parse, countAt, MAX_BYTES, MAX_EVENTS, publicLink, readPosition, diagnosis } = require("../tape.js");
 const sample = require("../samples.js");
 
 const sse = (...payloads) => payloads.map(p =>
@@ -10,6 +10,55 @@ const sse = (...payloads) => payloads.map(p =>
 ).join("");
 const jsonl = (...payloads) => payloads.map(p => JSON.stringify(p)).join("\n");
 const codes = tape => tape.issues.map(issue => issue.code);
+
+test("demo links round trip through the public host for both languages", () => {
+  for (const id of ["orbit", "cut", "error"]) {
+    for (const lang of ["en", "zh"]) {
+      const last = parse(sample(id, lang).source).events.length;
+      for (const event of [0, 1, last]) {
+        const url = new URL(publicLink(id, event, lang));
+        assert.equal(url.origin + url.pathname, "https://technology1521.github.io/stream-tape/");
+        assert.equal(url.search, "");
+        assert.deepEqual(readPosition(url.hash), { sample: id, event, lang });
+      }
+    }
+  }
+  assert.deepEqual(readPosition("#event=3&sample=cut"), { sample: "cut", event: 3, lang: null });
+});
+
+test("only valid public parameters can be serialized or loaded", () => {
+  for (const args of [["local", 1, "en"], ["cut", -1, "zh"], ["orbit", 2.1, "zh"],
+    ["orbit", "1", "zh"], ["error", 2, "de"], ["private-file", 1, "en"]]) {
+    assert.equal(publicLink(...args), null);
+  }
+  for (const hash of ["#sample=local&event=4", "#sample=orbit&event=-1",
+    "#sample=error&event=100000", "#sample=error&event=2.5", "#sample=cut",
+    "#sample=orbit&event=03", "#event=1", "#sample=orbit&event=2&event=3",
+    "#sample=orbit&event=1&source=extra", "#sample=cut&event=3&lang=de",
+    "#sample=%ZZ&event=5", "#sample=error&event=2&lang=zh&lang=en"]) {
+    assert.equal(readPosition(hash), null);
+  }
+});
+
+test("diagnostics are built only from safe counters, codes and lines", () => {
+  const tape = parse('data: {"model":"private-model","delta":"private-text","t_ms":130}\n\n' +
+    'event: private-event\ndata: {"error":{"message":"private-detail"}}\n\n' +
+    'data: {"partial":"private-data');
+  assert.match(tape.text, /private-text/);
+  assert.match(tape.issues[0].detail, /private-detail/);
+  assert.equal(diagnosis(tape), [
+    "Stream Tape · Diagnostics", "Timing · simulated (partial or unordered timestamps)",
+    "Events · 3", "Issues · 3", "#2 · L3 · error", "#3 · L6 · framing", "#3 · L6 · invalid"
+  ].join("\n"));
+  tape.issues.push({ code: "private-code", index: 0 });
+  assert.doesNotMatch(diagnosis(tape), /private/);
+  assert.doesNotMatch(diagnosis(tape, false, "zh"), /private/);
+  assert.match(diagnosis(tape, false, "zh"), /时序来源 · 模拟时序/);
+  const clean = parse(sample("orbit", "en").source);
+  assert.match(diagnosis(clean, true), /fictional demo\nEvents · 43\nIssues · 0$/);
+  assert.match(diagnosis(clean), /Timing · recorded/);
+  assert.match(diagnosis(parse(sse("hi", "[DONE]"))), /simulated \(no timestamps\)/);
+});
 
 test("SSE fields, comments, BOM, CRLF and multiple data lines", () => {
   const source = [

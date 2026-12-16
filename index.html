@@ -17,6 +17,8 @@
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="open" viewBox="0 0 24 24"><path d="M3 17v3h18v-3M12 16V3m-5 5 5-5 5 5"/></symbol>
     <symbol id="save" viewBox="0 0 24 24"><path d="M3 17v3h18v-3M12 3v13m-5-5 5 5 5-5"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="m8 15-1 1m3-9 3-3a5 5 0 1 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8 16l8-8"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3v18l15-9Z"/></symbol>
     <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
@@ -47,6 +49,11 @@
           <select id="samples" data-label="samples"></select>
         </div>
         <div id="state"><svg><use href="#tick"/></svg><span></span></div>
+        <div class="share-controls">
+          <button class="btn light" id="copyLink" data-label="copyLink"><svg><use href="#link"/></svg><span data-word="copyLink"></span></button>
+          <span id="localOnly" hidden data-word="localOnly"></span>
+          <button class="btn light" id="copyReport" data-label="copyReport"><svg><use href="#copy"/></svg><span data-word="copyReport"></span></button>
+        </div>
       </div>
 
       <div class="meter">
@@ -147,6 +154,19 @@ data: [DONE]
 
 </pre>
     </details>
+  </dialog>
+  <div id="copyNotice" role="status" aria-live="polite" aria-atomic="true"></div>
+  <dialog id="manual" aria-labelledby="manualTitle" aria-describedby="manualHint">
+    <div class="modal-head">
+      <h2 id="manualTitle" data-word="manual"></h2>
+      <button class="icon" id="closeManual" data-label="close"><svg><use href="#close"/></svg></button>
+    </div>
+    <p id="manualHint" data-word="manualHint"></p>
+    <textarea id="copyValue" readonly spellcheck="false" data-label="manual" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="modal-actions">
+      <button id="selectValue" class="btn light" data-word="selectAll"></button>
+      <button id="doneCopy" class="btn primary" data-word="dismiss"></button>
+    </div>
   </dialog>
   <div id="drop" hidden><div><svg><use href="#open"/></svg><span data-word="drop"></span></div></div>
   <noscript>Enable JavaScript to replay a stream. 请启用 JavaScript。</noscript>

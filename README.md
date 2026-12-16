@@ -15,6 +15,14 @@
 
 Use **←** and **→** to step through events, or drag the time cursor to seek. **Space** toggles playback when the page background has focus. Adjust playback speed from 0.25× to 8×.
 
+### Share a reproducible example
+
+Open the [820 ms pause](https://technology1521.github.io/stream-tape/#sample=orbit&event=20&lang=en), [broken final event](https://technology1521.github.io/stream-tape/#sample=cut&event=10&lang=en) or [server error](https://technology1521.github.io/stream-tape/#sample=error&event=8&lang=en). Step to any event and choose **Copy demo link**. The recipient opens that example paused at the same event. Even offline, the button copies a public demo address.
+
+For a local file, append `#sample=orbit&event=20&lang=en` to the address of `index.html`. Use `orbit`, `cut` or `error` with a one-based event number. Event 0 means the start before the first event. Language is optional. Use `en` or `zh` to pin the sample text and event numbering. The two translations can have different event counts. Invalid links show a notice and leave the current view in place, or open the default example on a fresh load.
+
+**Copy diagnostics** works on both demos and imported captures. It copies the timing source, event count, issue count and one entry per issue. For example, `#2 · L3 · error` means event 2 begins on line 3 and reports a stream error. The summary excludes the file name, model name, original text and server error details. Imported captures never get a share link. The app sends no capture data to a URL or network. If clipboard access is unavailable, select the text in the dialog and copy it manually. **Save .txt** still saves the full transcript.
+
 ### Give a capture its timing
 
 An ordinary SSE body contains the event sequence but often loses the arrival times. In that case the player labels the timeline **Simulated** and leaves the first-text and longest-gap measurements blank.

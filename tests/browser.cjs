@@ -17,7 +17,19 @@ const assert = require("node:assert/strict");
     page.on("pageerror", err => errors.push(err.message));
     page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
     page.on("request", req => { if (!req.url().startsWith("file:") && !req.url().startsWith("blob:")) network.push(req.url()); });
-    await page.goto(pathToFileURL(resolve(__dirname, "..", "index.html")).href);
+    // Keep the machine clipboard untouched. Simulate success and denial.
+    await page.addInitScript(() => {
+      window.copied = [];
+      Object.defineProperty(navigator, "clipboard", { value: {
+        async writeText(text) {
+          if (window.denyCopy) throw new Error("Copy disabled in test");
+          window.copied.push(text);
+        }
+      } });
+    });
+    const home = pathToFileURL(resolve(__dirname, "..", "index.html")).href;
+    await page.goto(home);
+    const copied = () => page.evaluate(() => window.copied.at(-1));
     const text = selector => page.locator(selector).textContent();
     const click = selector => page.locator(selector).click();
     const paste = async source => {
@@ -54,6 +66,67 @@ const assert = require("node:assert/strict");
     await page.selectOption("#samples", "error");
     assert.match(await text("#notice"), /Observation queue full/);
     console.log("Playback, stepping, gap navigation, malformed records and errors passed.");
+
+    await page.goto(home + "#sample=orbit&event=20&lang=zh");
+    await page.reload();
+    assert.equal(await text("#count"), "20 / 38");
+    assert.equal(await text("#textTab"), "还原文本");
+    assert.equal(await text(".row[aria-current=true] span:first-child"), "20");
+    await page.focus("#copyLink");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    assert.equal(await copied(), "https://technology1521.github.io/stream-tape/#sample=orbit&event=19&lang=zh");
+    await page.goto(home + "#sample=cut&event=10&lang=en");
+    await page.waitForFunction(() => document.querySelector("#count").textContent === "10 / 10");
+    assert.equal(await text("#state span"), "End missing");
+    await click("#copyLink");
+    assert.equal(await copied(), "https://technology1521.github.io/stream-tape/#sample=cut&event=10&lang=en");
+    await page.goto(home + "#sample=error&event=0");
+    await page.waitForFunction(() => document.querySelector("#count").textContent === "0 / 8");
+    await click("#copyLink");
+    assert.match(await copied(), /#sample=error&event=0&lang=en$/);
+    await page.goto(home + "#sample=cut&event=11&lang=zh");
+    await page.waitForFunction(() => document.querySelector("#copyNotice").textContent.includes("Invalid"));
+    assert.equal(await text("#count"), "0 / 8");
+    await page.reload();
+    assert.equal(await text("#state span"), "Complete");
+    assert.match(await text("#copyNotice"), /Invalid/);
+    console.log("Deep links, keyboard copy, language choice and invalid positions passed.");
+
+    const initialAddress = page.url();
+    const sensitiveSource = 'data: {"model":"private model","delta":"private words","t_ms":70}\n\n' +
+      'event: private event\ndata: {"error":{"message":"private details"}}\n\n';
+    await click("#import");
+    await page.setInputFiles("#file", {
+      name: "private-filename.sse", mimeType: "text/plain", buffer: Buffer.from(sensitiveSource)
+    });
+    await page.waitForSelector("#editor", { state: "hidden" });
+    assert.ok(await page.isHidden("#copyLink"));
+    assert.match(await text("#notice"), /private details/);
+    assert.match(await text("#reader"), /private words/);
+    await click("#copyReport");
+    const report = await copied();
+    assert.doesNotMatch(report, /private/);
+    assert.match(report, /Timing · simulated.*\nEvents · 2\nIssues · 1\n#2 · L3 · error$/);
+    assert.equal(page.url(), initialAddress);
+    await page.evaluate(() => { window.denyCopy = true; });
+    await page.focus("#copyReport");
+    await page.keyboard.press("Space");
+    await page.waitForSelector("#manual[open]");
+    assert.equal(await page.inputValue("#copyValue"), report);
+    assert.equal(await page.evaluate(() => document.activeElement.selectionEnd), report.length);
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await text("#count"), "2 / 2");
+    await page.keyboard.press("Escape");
+    assert.ok(await page.isHidden("#manual"));
+    await page.selectOption("#samples", "orbit");
+    await click("#reset");
+    await click("#copyLink");
+    await page.waitForSelector("#manual[open]");
+    assert.equal(await page.inputValue("#copyValue"), "https://technology1521.github.io/stream-tape/#sample=orbit&event=0&lang=en");
+    await click("#doneCopy");
+    await page.evaluate(() => { window.denyCopy = false; });
+    console.log("Private file exclusion, safe report, blocked clipboard fallback and modal keys passed.");
 
     const first = "🌔<em>sample</em>";
     const second = "\n汉字";
@@ -110,7 +183,7 @@ const assert = require("node:assert/strict");
       for (const id of ["local", "orbit", "cut", "error"]) {
         await page.selectOption("#samples", id);
         const overflow = await page.evaluate(() => {
-          return ["html", ".deck", ".source", ".transport", ".card-head", ".meter", ".scope"].filter(sel => {
+          return ["html", ".deck", ".source", ".share-controls", ".transport", ".card-head", ".meter", ".scope"].filter(sel => {
             const el = document.querySelector(sel);
             return el.scrollWidth > el.clientWidth + 1;
           });

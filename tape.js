@@ -210,7 +210,55 @@
     return lo;
   }
 
-  const api = { parse, countAt, MAX_BYTES, MAX_EVENTS };
+  // Public links carry only a built-in example, a cursor and a locale.
+  // Never serialize the current location, a file path or event data.
+  const sampleIds = Object.freeze(["orbit", "cut", "error"]);
+  function readPosition(hash) {
+    if (typeof hash !== "string" || hash.length > 96 || !hash.startsWith("#")) return null;
+    const params = new URLSearchParams(hash.slice(1));
+    for (const key of params.keys()) {
+      if (!["sample", "event", "lang"].includes(key) || params.getAll(key).length !== 1) return null;
+    }
+    const sample = params.get("sample");
+    const event = params.get("event");
+    const lang = params.get("lang");
+    if (!sampleIds.includes(sample) || !/^(0|[1-9]\d{0,4})$/.test(event) ||
+        Number(event) > MAX_EVENTS || (lang !== null && !["en", "zh"].includes(lang))) return null;
+    return { sample, event: Number(event), lang };
+  }
+
+  function publicLink(sample, event, lang) {
+    if (!sampleIds.includes(sample) || !Number.isSafeInteger(event) || event < 0 ||
+        event > MAX_EVENTS || !["en", "zh"].includes(lang)) return null;
+    return "https://technology1521.github.io/stream-tape/#" +
+      new URLSearchParams({ sample, event, lang }).toString();
+  }
+
+  // Start with a small allowlist. No original fields or free-form strings
+  // from the capture are included, even if the parser grows new features.
+  function diagnosis(tape, isDemo = false, lang = "en") {
+    const zh = lang === "zh";
+    const timing = isDemo ? (tape.timing === "recorded" ? ["fictional demo", "示例时序"] :
+      ["simulated demo", "模拟示例"]) : tape.timing === "recorded" ? ["recorded", "记录时序"] :
+      tape.timing === "mixed" ? ["simulated (partial or unordered timestamps)", "模拟时序（时间戳不全或倒序）"] :
+      ["simulated (no timestamps)", "模拟时序（无时间戳）"];
+    const lines = [
+      zh ? "Stream Tape · 诊断摘要" : "Stream Tape · Diagnostics",
+      (zh ? "时序来源 · " : "Timing · ") + timing[zh ? 1 : 0],
+      (zh ? "事件数 · " : "Events · ") + tape.events.length,
+      (zh ? "异常数 · " : "Issues · ") + tape.issues.length
+    ];
+    const codes = ["afterEnd", "framing", "invalid", "error", "incomplete", "finishOnly", "missingEnd", "noText"];
+    for (const { code, index } of tape.issues) {
+      const line = tape.events[index]?.line;
+      if (Number.isSafeInteger(index) && Number.isSafeInteger(line)) {
+        lines.push("#" + (index + 1) + " · L" + line + " · " + (codes.includes(code) ? code : "unknown"));
+      }
+    }
+    return lines.join("\n");
+  }
+
+  const api = { parse, countAt, MAX_BYTES, MAX_EVENTS, sampleIds, readPosition, publicLink, diagnosis };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.StreamTape = api;
 })(globalThis);

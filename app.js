@@ -2,7 +2,10 @@
   "use strict";
   const $ = id => document.getElementById(id);
   const label = key => window.tapeLabels[key][lang === "zh" ? 1 : 0];
-  const sampleIds = ["orbit", "cut", "error"];
+  const { sampleIds } = StreamTape;
+  const manual = $("manual");
+  let noticeTimer;
+  let copyAttempt = 0;
   const rowHeight = 38;
   const list = $("list");
   const reader = $("reader");
@@ -54,6 +57,7 @@
     document.title = lang === "zh" ? "Stream Tape · AI 流式回放" : "Stream Tape · AI stream replay";
     for (const el of document.querySelectorAll("[data-word]")) el.textContent = label(el.dataset.word);
     for (const el of document.querySelectorAll("[data-label]")) caption(el, el.dataset.label);
+    $("copyReport").title = label("copyHint");
     $("lang").textContent = lang === "zh" ? "EN" : "中文";
     $("lang").lang = lang === "zh" ? "en" : "zh-CN";
     field.placeholder = 'data: {"delta":"Hello"}\n\ndata: [DONE]\n\n';
@@ -253,7 +257,12 @@
 
   function load(nextId, position, parsed) {
     pause();
+    copyAttempt++;
+    notice("");
+    if (manual.open) manual.close();
     id = nextId;
+    $("copyLink").hidden = !sampleIds.includes(id);
+    $("localOnly").hidden = sampleIds.includes(id);
     record = id === "local" ? local : makeSample(id, lang);
     tape = parsed || StreamTape.parse(record.source);
     let total = 0;
@@ -298,8 +307,48 @@
     jump(position ?? tape.events.length, true);
   }
 
+  function notice(message) {
+    clearTimeout(noticeTimer);
+    $("copyNotice").textContent = message;
+    if (message) noticeTimer = setTimeout(() => notice(""), 4200);
+  }
+
+  function selectCopy() {
+    $("copyValue").focus();
+    $("copyValue").select();
+  }
+
+  async function copy(value, confirmation) {
+    const attempt = ++copyAttempt;
+    try {
+      await navigator.clipboard.writeText(value);
+      if (attempt === copyAttempt) notice(confirmation);
+    } catch {
+      if (attempt !== copyAttempt || editor.open) return;
+      notice("");
+      $("copyValue").value = value;
+      manual.showModal();
+      selectCopy();
+    }
+  }
+
+  function openPosition() {
+    if (!location.hash) return false;
+    const next = StreamTape.readPosition(location.hash);
+    if (!next) return false;
+    const locale = next.lang || lang;
+    const parsed = StreamTape.parse(makeSample(next.sample, locale).source);
+    if (next.event > parsed.events.length) return false;
+    lang = locale;
+    translate();
+    load(next.sample, next.event, parsed);
+    return true;
+  }
+
   function openEditor() {
     pause();
+    copyAttempt++;
+    notice("");
     $("problem").textContent = "";
     field.value = "";
     if (!editor.open) editor.showModal();
@@ -348,6 +397,17 @@
     renderReader();
   };
   $("samples").onchange = e => load(e.target.value);
+  $("copyLink").onclick = () => {
+    const link = StreamTape.publicLink(id, count, lang);
+    if (link) copy(link, label("copiedLink") + count);
+  };
+  $("copyReport").onclick = () => copy(StreamTape.diagnosis(tape, id !== "local", lang), label("copiedReport"));
+  $("selectValue").onclick = selectCopy;
+  $("closeManual").onclick = $("doneCopy").onclick = () => manual.close();
+  manual.addEventListener("close", () => { $("copyValue").value = ""; });
+  window.addEventListener("hashchange", () => {
+    if (!editor.open && location.hash && !openPosition()) notice(label("badLink"));
+  });
   $("import").onclick = openEditor;
   $("cancel").onclick = () => editor.close();
   editor.addEventListener("close", () => {
@@ -422,7 +482,7 @@
     updatePosition(StreamTape.countAt(tape.events, nextMs), nextMs);
   });
   window.addEventListener("keydown", e => {
-    if (editor.open || e.altKey || e.ctrlKey || e.metaKey || e.target.matches("textarea,select")) return;
+    if (editor.open || manual.open || e.altKey || e.ctrlKey || e.metaKey || e.target.matches("textarea,select")) return;
     if (e.code === "Space" && !e.target.matches("button")) {
       e.preventDefault();
       if (!e.repeat) toggle();
@@ -433,9 +493,12 @@
     }
   });
   list.addEventListener("scroll", renderRows);
-  translate();
-  const compact = window.matchMedia("(max-width: 1040px), (max-height: 830px)").matches;
-  load("orbit", lang === "zh" ? compact ? 16 : 19 : compact ? 18 : 23);
+  if (!openPosition()) {
+    translate();
+    const compact = window.matchMedia("(max-width: 1040px), (max-height: 830px)").matches;
+    load("orbit", lang === "zh" ? compact ? 16 : 19 : compact ? 18 : 23);
+    if (location.hash) notice(label("badLink"));
+  }
   new ResizeObserver(() => { drawGraph(); renderRows(); }).observe(graph);
   new ResizeObserver(renderRows).observe(list);
 })();

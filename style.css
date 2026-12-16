@@ -59,6 +59,29 @@ header { height: 88px; display: flex; align-items: center; gap: 14px }
 .deck { overflow: hidden; box-shadow: 0 3px 0 #16272312 }
 .source, .transport { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 28px }
 .source { height: 64px }
+.share-controls { display: flex; align-items: center; gap: 8px; flex: none }
+.share-controls .btn { height: 35px; font-size: 13px; padding-inline: 11px; gap: 6px }
+.share-controls svg { width: 16px; height: 16px }
+#localOnly { display: none; font-size: 12px; color: var(--quiet) }
+#state { margin-left: auto }
+#copyNotice {
+  position: fixed;
+  inset: auto 0 20px;
+  max-width: calc(100% - 30px);
+  width: fit-content;
+  margin: auto;
+  padding: 13px 18px;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px #11292429;
+  background: var(--ink);
+  color: var(--card);
+  font-size: 14px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 3;
+}
+#copyNotice:empty { padding: 0; box-shadow: none }
+#copyValue { height: min(25vh,215px); overflow-wrap: anywhere }
 .pick, .speed-pick { display: inline-flex; align-items: center; gap: 10px; position: relative; min-width: 0; border-radius: 4px }
 .pick { gap: 14px }
 .pick h2 { font-size: 20px; letter-spacing: -.45px; padding-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
@@ -235,7 +258,12 @@ pre { overflow-x: auto; margin-bottom: 0 }
   .details { width: 100%; justify-content: space-around }
   .details > * { border: none !important; padding: 0 !important }
   .buttons { gap: 16px }
-  .source { padding: 0 18px }
+  .source { padding: 14px 18px; height: auto; flex-wrap: wrap }
+  .pick { flex: 1 }
+  .share-controls { width: 100%; justify-content: space-between }
+  .share-controls .btn { justify-content: center; flex: 1; height: 38px }
+  #localOnly { display: block; margin-right: auto }
+  #localOnly:not([hidden]) + .btn { flex: none }
   .card { height: 330px }
   .offline, footer > div, .brand span { display: none }
 }
@@ -248,7 +276,8 @@ pre { overflow-x: auto; margin-bottom: 0 }
   .btn { padding-inline: 10px; font-size: 13px; height: 37px; gap: 6px }
   #lang { min-width: 47px }
   .deck, .card { border-radius: 12px }
-  .source { padding: 0 14px; height: 55px; gap: 8px }
+  .source { padding: 12px 14px; gap: 10px }
+  .share-controls .btn { padding-inline: 6px; font-size: 12px; gap: 5px }
   .pick { gap: 6px }
   .pick h2 { font-size: 16px }
   .source-label { display: none }
@@ -284,6 +313,8 @@ pre { overflow-x: auto; margin-bottom: 0 }
 }
 @media (max-width: 380px) {
   body { padding-inline: 8px }
+  .share-controls .btn { padding-inline: 4px }
+  .share-controls svg { display: none }
   .brand h1 { font-size: 19px }
   .brand img { width: 26px }
   #import svg, #export svg { display: none }
