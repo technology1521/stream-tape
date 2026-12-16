@@ -8,6 +8,8 @@
 
 [看 12 秒回放，跟着四条记录算一遍](https://technology1521.github.io/zh/notes/sse-timing/)，了解哪些等待时间能从记录中测出来。
 
+[4 条 SSE 消息怎么变成了 5 条？](https://technology1521.github.io/zh/notes/sse-byte-split/) 拖动切点，试试第 52 字节。一个换行可能变成两个。页面模拟读块，Stream Tape 检查保存下来的文件。
+
 ### 先试一下
 
 1. 下载仓库 ZIP，解压并双击 **index.html**。保留同目录的脚本和样式文件。无需安装、服务器、API 密钥或网络连接。

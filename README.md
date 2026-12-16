@@ -8,6 +8,8 @@
 
 [Watch the 12-second replay and follow the four-event example](https://technology1521.github.io/notes/sse-timing/) to see which intervals a capture can measure.
 
+[How four SSE events became five](https://technology1521.github.io/notes/sse-byte-split/) Split an 83-byte sample at any byte boundary. Try cut 52 to see how one line ending can turn into two. Stream Tape checks the saved file.
+
 ### Try it in 30 seconds
 
 1. Download the repository ZIP, extract it, and open **index.html** in a modern browser. Keep the files together. No install, server, API key or internet connection is required.
