@@ -1,0 +1,6 @@
+data: {"id":"example-1","choices":[{"index":0,"delta":{"content":"A"}}]}
+
+data: {"id":"example-2","choices":[{"index":0,"delta":{"content":"B"}}]}
+
+data: [DONE]
+

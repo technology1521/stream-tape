@@ -107,6 +107,16 @@
       <button id="tryPlain" class="btn light" data-word="tryPlain" hidden></button>
       <button id="findIssue" class="btn light"><span id="issueNumber"></span><svg><use href="#arrow"/></svg></button>
     </div>
+    <div id="answerNotice" class="advice" hidden>
+      <div role="status" aria-atomic="true">
+        <strong data-word="singleTitle"></strong><span id="answerPlace" class="mono"></span>
+        <span id="answerReason"></span>
+      </div>
+      <div class="answer-actions">
+        <button id="compareAnswer" class="btn light" hidden></button>
+        <button id="inspectAnswer" class="btn light"></button>
+      </div>
+    </div>
     <div id="plainNotice" class="advice" hidden>
       <span data-word="plainActive"></span>
       <button id="useAuto" class="btn light" data-word="useAuto"></button>

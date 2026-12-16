@@ -249,6 +249,154 @@
     };
   }
 
+  // Read just one event at a time. Use the parser's event boundaries, not
+  // the SSE id field (which identifies an event, not a model reply).
+  function answerObject(event, format) {
+    let body = event.raw;
+    if (format === "sse") {
+      const data = [];
+      for (const line of body.split("\n")) {
+        if (line === "data") data.push("");
+        else if (line.startsWith("data:")) data.push(line.slice(line[5] === " " ? 6 : 5));
+      }
+      body = data.join("\n");
+    }
+    if (!body.trimStart().startsWith("{")) return null;
+    try {
+      return JSON.parse(body.trim());
+    } catch {
+      return null; // Invalid JSON is already covered by the capture issues.
+    }
+  }
+
+  // Optional single-answer check. Never alter replay text or expose raw
+  // strings in findings. Event and line numbers are one-based.
+  function inspectAnswer(tape, { finalResponse = "auto" } = {}) {
+    const ids = new Map();
+    const parts = new Map();
+    const capture = tape.issues.find(issue => !["noText", "afterEnd"].includes(issue.code));
+    let firstText = 0, roleAt = 0, stopped = 0, ended = 0;
+    const finding = (event, code, evidence = {}) =>
+      ({ code, event, line: tape.events[event - 1].line, evidence });
+    const present = value => typeof value === "string" && value.length > 0;
+
+    function compare(event, field, value, code) {
+      if (!present(value) && !Number.isSafeInteger(value)) return null;
+      const prior = ids.get(field);
+      if (!prior) ids.set(field, { value, event });
+      else if (prior.value !== value) return finding(event, code, { field, priorEvent: prior.event });
+      return null;
+    }
+
+    for (const [index, event] of tape.events.entries()) {
+      const n = index + 1;
+      const { text, kind, type } = event;
+      if (capture?.index === index) {
+        return finding(n, "capture", { parserCode: codes.includes(capture.code) ? capture.code : "unknown" });
+      }
+      // A second empty end marker adds no answer. Any further data needs review.
+      if (ended && (kind !== "done" || text)) return finding(n, "afterEnd", { priorEvent: ended });
+      if (stopped && /\S/u.test(text)) return finding(n, "afterFinish", { priorEvent: stopped });
+      const row = tape.plainSSE ? null : answerObject(event, tape.format);
+      if (row) {
+        const choices = Array.isArray(row.choices) ? row.choices : [];
+        if (choices.length > 1) return finding(n, "choices", { count: choices.length });
+        const choice = choices[0];
+        if (choices.length) {
+          if (!choice || typeof choice !== "object" || Array.isArray(choice) ||
+              (Object.hasOwn(choice, "index") && choice.index !== 0)) {
+            return finding(n, "choiceIndex", { field: "choices[0].index" });
+          }
+          const other = compare(n, "chat.id", row.id, "replyId");
+          if (other) return other;
+          const role = choice.delta?.role;
+          if (present(role)) roleAt = role === "assistant" ? 0 : n;
+        }
+
+        if (text) {
+          const role = row.message?.role ?? row.delta?.role ?? row.role;
+          if (choice ? roleAt : present(role) && role !== "assistant") {
+            return finding(n, "role", { field: choice ? "choices[0].delta.role" : "role", priorEvent: choice ? roleAt : n });
+          }
+          const content = choice ? choice.delta?.content : row.delta?.content ?? row.content ?? row.message?.content;
+          if (Array.isArray(content)) {
+            const pos = content.findIndex(c => present(c?.text) && present(c.type) && !["text", "output_text"].includes(c.type));
+            if (pos >= 0) return finding(n, "part", { field: "content", position: pos + 1 });
+          }
+          const block = type === "content_block_delta" ? row.delta :
+            type === "content_block_start" ? row.content_block : null;
+          if (present(block?.text) && present(block.type) && !["text", "text_delta"].includes(block.type)) {
+            return finding(n, "part", { field: "content_block" });
+          }
+        }
+        if ((kind === "finish" || kind === "done") && ["tool_calls", "function_call", "tool_use"].includes(event.detail)) {
+          return finding(n, "toolFinish", { field: choice ? "finish_reason" : "stop_reason" });
+        }
+        if (type.startsWith("response.")) {
+          const other = compare(n, "response.id", row.response_id ?? row.response?.id, "replyId");
+          if (other) return other;
+        }
+        if (type === "response.output_text.delta" || type === "response.output_text.done") {
+          const snapshot = type === "response.output_text.done";
+          if (text || (snapshot && present(row.text))) {
+            const other = compare(n, "output_index", row.output_index, "outputItem") ||
+              compare(n, "item_id", row.item_id, "outputItem");
+            if (other) return other;
+          }
+          // Content parts in one message have independent end snapshots.
+          // Join each part once even if the provider repeats that snapshot.
+          const key = row.content_index ?? 0;
+          const part = parts.get(key) || { start: n, chunks: [] };
+          if (snapshot) {
+            if (!part.closed) {
+              part.full = part.chunks.join("");
+              part.chunks = null;
+              part.closed = n;
+            }
+            if (typeof row.text === "string" && part.full !== row.text) {
+              const field = "output_text.done.text";
+              return part.full ? finding(n, "snapshot", { field, priorEvent: part.start }) :
+                finding(n, "snapshotOnly", { field });
+            }
+          } else if (text) {
+            if (part.closed) return finding(n, "afterFinish", { priorEvent: part.closed });
+            part.chunks.push(text);
+          }
+          if (text || snapshot) parts.set(key, part);
+        }
+        if (type === "response.completed" && Array.isArray(row.response?.output)) {
+          const field = "response.output";
+          const chunks = [];
+          let count = 0;
+          for (const item of row.response.output) {
+            if (item?.type !== "message" || item.role !== "assistant" || !Array.isArray(item.content)) continue;
+            const before = chunks.length;
+            for (const c of item.content) {
+              if (c?.type === "output_text" && typeof c.text === "string") chunks.push(c.text);
+            }
+            if (chunks.length !== before) count++;
+          }
+          if (count > 1) return finding(n, "outputItem", { field, count });
+          if (count && chunks.join("") !== tape.text.slice(0, event.end)) {
+            return firstText ? finding(n, "snapshot", { field, priorEvent: firstText }) :
+              finding(n, "snapshotOnly", { field });
+          }
+        }
+        if (finalResponse !== "delta" && row.done === true && firstText && text && text === row.response) {
+          const prefix = tape.text.slice(0, event.end - text.length);
+          if (/\S/u.test(prefix) && text.startsWith(prefix)) {
+            return finding(n, "repeatedPrefix", { field: "response", priorEvent: firstText });
+          }
+        }
+      }
+      if (kind === "finish") stopped ||= n;
+      if (kind === "done") ended ||= n;
+      if (text) firstText ||= n;
+    }
+    if (!/\S/u.test(tape.text)) return finding(tape.events.length, "blank", { field: "transcript" });
+    return null;
+  }
+
   // Return the number of events visible by a particular replay time.
   function countAt(events, ms) {
     let lo = 0;
@@ -263,7 +411,7 @@
 
   // Public links carry only a built-in example, a cursor and a locale.
   // Never serialize the current location, a file path or event data.
-  const sampleIds = Object.freeze(["orbit", "cut", "error"]);
+  const sampleIds = Object.freeze(["orbit", "cut", "error", "split"]);
   function readPosition(hash) {
     if (typeof hash !== "string" || hash.length > 96 || !hash.startsWith("#")) return null;
     const params = new URLSearchParams(hash.slice(1));
@@ -483,7 +631,7 @@
     text(note, 74, 810, 31, paper, 1452);
   }
 
-  const api = { parse, countAt, MAX_BYTES, MAX_EVENTS, sampleIds, readPosition, publicLink, diagnosis, issueReport, timingLocation };
+  const api = { parse, inspectAnswer, countAt, MAX_BYTES, MAX_EVENTS, sampleIds, readPosition, publicLink, diagnosis, issueReport, timingLocation };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.StreamTape = api;
 })(globalThis);

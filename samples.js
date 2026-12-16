@@ -31,6 +31,12 @@
       rows.push(": t_ms=" + (time + 32) + "\ndata: [DONE]\n\n");
       return { source: rows.join(""), title };
     }
+    if (id === "split") {
+      const source = ["A", "B"].map((content, i) => "data: " + JSON.stringify({
+        id: "example-" + (i + 1), choices: [{ index: 0, delta: { content } }]
+      }) + "\n\n").join("") + "data: [DONE]\n\n";
+      return { title: zh ? "两条回复拼在了一起" : "Two replies joined", source };
+    }
     if (id === "cut") {
       const text = zh ? ["海拔 ", "4200 米。", "\n", "云层之上，", "我收到", "一段", "来自山谷的", "信号", "……"] :
         ["Altitude ", "4,200 m.", "\n", "Above ", "the clouds, ", "I picked up ", "a signal ", "from ", "the valley"];

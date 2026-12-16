@@ -168,6 +168,12 @@ select { inset: 0; width: 100%; height: 100%; position: absolute; opacity: 0 }
 #notice { flex: 1 }
 #issues .btn, .advice .btn { flex: none; min-height: 34px; height: auto; padding: 6px 10px; white-space: normal }
 #issues .btn { border-color: #dbbf9d }
+#answerNotice { border-color: #dfbf9a; color: #743109; background: #fff4e7; flex-wrap: wrap }
+#answerNotice [role="status"] { min-width: 0; flex: 1 1 320px }
+#answerReason { display: block; margin-top: 2px }
+#answerPlace { font-size: 13px }
+.answer-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; justify-content: end }
+#answerNotice .btn { margin: 0; border-color: #dbbf9d }
 #findIssue { margin-left: auto }
 .advice { margin-top: 12px; border-radius: 10px; border: 1px solid #b9d4ca; display: flex;
   align-items: center; justify-content: space-between; gap: 10px; padding: 10px 18px;

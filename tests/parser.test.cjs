@@ -12,7 +12,7 @@ const jsonl = (...payloads) => payloads.map(p => JSON.stringify(p)).join("\n");
 const codes = tape => tape.issues.map(issue => issue.code);
 
 test("demo links round trip through the public host for both languages", () => {
-  for (const id of ["orbit", "cut", "error"]) {
+  for (const id of ["orbit", "cut", "error", "split"]) {
     for (const lang of ["en", "zh"]) {
       const last = parse(sample(id, lang).source).events.length;
       for (const event of [0, 1, last]) {

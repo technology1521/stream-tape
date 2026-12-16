@@ -19,6 +19,54 @@ function run(args, input = "") {
   return { status: proc.status, out: proc.stdout.toString("utf8"), err: proc.stderr.toString("utf8") };
 }
 
+test("one segment from two reply IDs is inspectable but held back from scoring", () => {
+  const name = "examples/two-replies.sse";
+  const raw = readFileSync(resolve(root, name), "utf8");
+  assert.deepEqual(run(["--text", name]), { status: 0, out: "AB", err: "" });
+  const mode = "--single-answer";
+  const held = run([mode, "--text", name]);
+  assert.equal(held.status, 1);
+  assert.equal(held.out, "");
+  assert.match(held.err, /#2 +L3 .*#1.*reply ID/);
+  const json = run(["--json", mode, "-"], raw);
+  assert.equal(json.status, 1);
+  assert.equal(json.err, "");
+  assert.doesNotMatch(json.out + held.err, /example-[12]|two-replies|AB\b/);
+  const report = JSON.parse(json.out);
+  assert.equal(report.status, "complete");
+  assert.equal(report.issueCount, 0);
+  assert.equal(report.singleAnswer.review, true);
+  const { code, event, line, evidence } = report.singleAnswer.finding;
+  assert.deepEqual([code, event, line, evidence.priorEvent], ["replyId", 2, 3, 1]);
+  const fixed = raw.replace("example-2", "example-1");
+  assert.deepEqual(run([mode, "--text"], fixed), { status: 0, out: "AB", err: "" });
+  assert.deepEqual(JSON.parse(run([mode, "--json"], fixed).out).singleAnswer,
+    { review: false, finding: null });
+  assert.ok(!Object.hasOwn(JSON.parse(run(["--json", name]).out), "singleAnswer"));
+});
+
+test("answer review cannot be bypassed by recovery flags or partial text", () => {
+  const mode = "--single-answer";
+  for (const flags of [[mode], ["--markdown"], ["--text", "--join"], ["--text", "--segment", "1"]]) {
+    const result = run([mode, ...flags], "data: ok\n\ndata: [DONE]\n\n");
+    assert.equal(result.status, 2);
+    assert.equal(result.out, "");
+  }
+  for (const fragment of ["data: hello\n\n", "data:   \n\ndata: [DONE]\n\n",
+    "data: one\n\ndata: [DONE]\n\ndata: two\n\ndata: [DONE]\n\n",
+    "data: See\n\ndata: [1]\n\ndata: .\n\ndata: [DONE]\n\n"]) {
+    const result = run([mode, "--text"], fragment);
+    assert.equal(result.status, 1);
+    assert.equal(result.out, "");
+    assert.match(result.err, /No text written/);
+  }
+  const repeated = run([mode, "--json"], "data: ok\n\ndata: [DONE]\n\ndata: [DONE]\n\n");
+  assert.equal(repeated.status, 1);
+  assert.equal(JSON.parse(repeated.out).singleAnswer.finding.evidence.parserCode, "afterEnd");
+  assert.deepEqual(run([mode, "--plain-sse", "--text", "examples/citation.sse"]),
+    { status: 0, out: "See[1].", err: "" });
+});
+
 test("real file, stdin and redirection yield identical diagnostics", () => {
   const capture = readFileSync(resolve(root, "examples", "pause.sse"));
   const fromFile = run(["--json", "examples/pause.sse"]);

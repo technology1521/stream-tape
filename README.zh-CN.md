@@ -23,6 +23,23 @@
 
 按 **←** 和 **→** 逐个查看事件，也可以拖动时间轴定位。页面背景获得焦点时按空格播放或暂停。支持 0.25× 到 8× 倍速。
 
+### 两条回复会被当成一个正确答案吗？
+
+[打开两条回复的回放](https://technology1521.github.io/stream-tape/#sample=split&event=2&lang=zh)，还原文本是 `AB`。点**对照 #1**和**查看 #2**，第一条回复发了 `A`，第二条发了 `B`。两条回复都没说过 `AB`。这段流有正常结束标记，但直接拿拼接后的文字做精确匹配，可能会误判为通过。
+
+在仓库根目录运行以下两条命令，可在评分前检查[同一份记录](examples/two-replies.sse)。
+
+```sh
+node cli.cjs --single-answer --json examples/two-replies.sse
+node cli.cjs --single-answer --text examples/two-replies.sse
+```
+
+两条命令都返回 1。JSON 报告保留解析状态 `complete`，并增加 `singleAnswer.review` 和 `singleAnswer.finding`。本例的 `replyId` 指向第 2 个事件、第 3 行，`evidence` 里的 `priorEvent` 指向第 1 个事件。报告只给出位置和固定标签，不含原始 ID 或正文。需要复核时，文本模式的标准输出为空，提示写入标准错误。请先检查退出码再把文本交给其他程序。
+
+检查范围包括录制异常、空白回答、候选或消息变化、工具调用、停止后仍有文字，以及末尾全文与已收到的内容不一致。网页会在回放旁提示第一处疑点。网页的导出按钮和普通 `--text` 命令仍可用于恢复文字。纯文本流可以配合 `--plain-sse` 使用。单条回答检查不能和 `--join`、`--segment` 或 `--markdown` 一起使用。
+
+检查只能依据已录下的字段。回复 ID 缺失或重复时，拼接有可能无法识别。末段重复前文也可能是正常追加。如果发送方明确约定 `response` 逐段追加，代码中可用 `StreamTape.inspectAnswer(tape, { finalResponse: "delta" })` 跳过这项推断，明确给出的终点全文仍会核对。用代码接入评分时，还需确认解析完整、无异常、只有一段非空白文字，并且检查结果为 `null`。
+
 ### 保留纯文本 SSE 里的引用编号
 
 打开**导入记录**，粘贴以下四个事件。最后一个标记后保留空行。
@@ -86,7 +103,7 @@ node cli.cjs --text examples/pause.sse > recovered.txt
 | 退出码 | 含义 | 输出 |
 | --- | --- | --- |
 | `0` | 正常结束或查看帮助 | 摘要、Markdown、JSON、恢复文本或帮助写入标准输出 |
-| `1` | 已解析，但存在缺少结束标记、服务端报错等异常 | 标准输出仍有报告。`--text` 模式只在导出范围明确时输出文字，提示写入标准错误 |
+| `1` | 解析有异常，或 `--single-answer` 提示复核 | 普通文本模式在导出范围明确时恢复文字。单条回答检查未通过时，`--text` 留空，提示写入标准错误 |
 | `2` | 参数错误、无法读取、UTF-8 无效、没有可用输入、超过限制或输出失败 | 输入和参数错误时，标准输出为空。`--json` 模式将一个错误对象写入标准错误 |
 
 默认摘要和 `--json` 都不含文件路径、模型名、原文、绝对时间戳或服务端错误详情。摘要最多展示 10 条异常。JSON 结构版本为 1，包含所有异常的 `{code, event, line}`，事件号和行号均从 1 开始。有完整时间戳时，`durationMs` 和 `firstTextMs` 从首个事件起算，`longestGapEvent` 指向最长间隔后的首个事件。时间戳缺失、不全或倒序时，`timing.mode` 为 `simulated`，实测相关字段均为 `null`。
@@ -99,7 +116,7 @@ node cli.cjs --text examples/pause.sse > recovered.txt
 
 直接打开 [820 毫秒停顿](https://technology1521.github.io/stream-tape/#sample=orbit&event=20&lang=zh)、[末尾截断](https://technology1521.github.io/stream-tape/#sample=cut&event=10&lang=zh) 或 [服务端错误](https://technology1521.github.io/stream-tape/#sample=error&event=8&lang=zh)。定位到想展示的事件后点击 **复制示例链接**，对方打开就会停在相同位置。离线版也会复制公开演示页的链接。
 
-本地文件可在 `index.html` 地址末尾加上 `#sample=orbit&event=20&lang=zh`。示例名支持 `orbit`、`cut`、`error`。事件序号从 1 开始，0 表示回到首个事件之前。语言参数可省略。中英文示例的事件数量可能不同，建议用 `zh` 或 `en` 固定语言和事件编号。无效链接会显示提示并保留当前视图，首次打开则展示默认示例。
+本地文件可在 `index.html` 地址末尾加上 `#sample=orbit&event=20&lang=zh`。示例名支持 `orbit`、`cut`、`error`、`split`。事件序号从 1 开始，0 表示回到首个事件之前。语言参数可省略。中英文示例的事件数量可能不同，建议用 `zh` 或 `en` 固定语言和事件编号。无效链接会显示提示并保留当前视图，首次打开则展示默认示例。
 
 无论查看示例还是本地记录，都可以 **复制诊断摘要** 提交工单。摘要包含时序来源、事件数、异常数、可测量的最长文字停顿和起止事件，以及每条异常的事件号、起始行号和代码。例如 `#2 · L3 · error` 表示第 2 个事件从第 3 行开始，记录中发生了流错误。摘要不含文件名、模型名、原文或服务端错误详情。导入自己的记录后，页面隐藏分享链接，捕获内容不会写入网址或发往网络。如果浏览器无法访问剪贴板，可在弹窗里手动复制。
 
@@ -156,7 +173,7 @@ data: [DONE]
 仓库根目录可以直接用于 GitHub Pages 静态托管。浏览器与 Node 使用同一份解析器。运行单元测试需要 Node.js 20 或更新版本。
 
 ```sh
-node --test tests/parser.test.cjs tests/cli.test.cjs tests/report.test.cjs
+node --test tests/parser.test.cjs tests/cli.test.cjs tests/report.test.cjs tests/answer.test.cjs
 ```
 
 可选的离线浏览器测试需要本机安装 Chrome 和 Node 可用的 `playwright` 包。它覆盖中英文、回放控制、文件选择、拖放、UTF-8 下载和 320 至 1440 像素的布局。

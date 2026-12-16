@@ -3,12 +3,13 @@
 
 const { createReadStream } = require("node:fs");
 const { stat } = require("node:fs/promises");
-const { parse, issueReport, MAX_BYTES, MAX_EVENTS } = require("./tape.js");
+const { parse, issueReport, inspectAnswer, MAX_BYTES, MAX_EVENTS } = require("./tape.js");
 
 const help = [
   "Stream Tape · Inspect one local SSE or JSONL capture",
   "",
   "  node cli.cjs [--plain-sse] [--json | --text [--segment N | --join] | --markdown [--lang en|zh]] [--] <file | ->",
+  "  node cli.cjs [--plain-sse] --single-answer [--json | --text] [--] <file | ->",
   "  node cli.cjs --help",
   "",
   "  <file>     Read a local UTF-8 file. Use -- before a name starting with a dash.",
@@ -16,6 +17,7 @@ const help = [
   "  --json     Print machine-readable diagnostics without transcript or raw events.",
   "  --plain-sse  Keep SSE data as text, including JSON bodies. Use only for plain streams.",
   "               Recognizes [DONE] and named controls. Only : t_ms= comments set timing.",
+  "  --single-answer  Check for one usable answer. On review, exit 1 and withhold --text.",
   "  --text     Write only the recovered transcript to stdout, without an extra newline.",
   "  --segment N  With --text, select one text segment by number (starting at 1).",
   "  --join       With --text, concatenate all segments without a separator.",
@@ -23,7 +25,7 @@ const help = [
   "",
   "Default output is a short summary. Non-recorded timing has no measured values.",
   "Limits: " + MAX_BYTES + " bytes and " + MAX_EVENTS + " events.",
-  "Exit codes: 0 complete, 1 capture issues, 2 usage or input/output error."
+  "Exit codes: 0 complete, 1 capture issues or answer review, 2 usage or input/output error."
 ].join("\n") + "\n";
 
 const errors = {
@@ -48,12 +50,16 @@ function options(args) {
   let segment;
   let join = false;
   let plainSSE = false;
+  let singleAnswer = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (!positional && arg === "--") positional = true;
     else if (!positional && arg === "--plain-sse") {
       if (plainSSE) throw new Error("usage");
       plainSSE = true;
+    } else if (!positional && arg === "--single-answer") {
+      if (singleAnswer) throw new Error("usage");
+      singleAnswer = true;
     } else if (!positional && arg === "--lang") {
       if (lang || !["en", "zh"].includes(args[i + 1])) throw new Error("usage");
       lang = args[++i];
@@ -76,7 +82,8 @@ function options(args) {
   if (path === undefined && (positional || process.stdin.isTTY)) throw new Error("usage");
   if (lang && mode !== "markdown") throw new Error("usage");
   if ((segment || join) && mode !== "text") throw new Error("usage");
-  return { mode, path: path ?? "-", lang, segment, join, plainSSE };
+  if (singleAnswer && (segment || join || mode === "markdown")) throw new Error("usage");
+  return { mode, path: path ?? "-", lang, segment, join, plainSSE, singleAnswer };
 }
 
 async function readCapture(path) {
@@ -145,6 +152,29 @@ function arrayHint(issues) {
     ". If all data is plain text, retry with --plain-sse (includes JSON bodies).\n";
 }
 
+function answerMessage(problem) {
+  const reason = {
+    choices: "Multiple candidates in one event. Select a single candidate at the source.",
+    choiceIndex: "The candidate index is not zero. Check which candidate supplied the text.",
+    replyId: "The reply ID changed. Separate the replies before scoring.",
+    outputItem: "The output item changed. Check the boundary before combining the text.",
+    role: "Text came from a role other than assistant. Check who supplied it.",
+    part: "A non-text block contributed text. Review the block type.",
+    toolFinish: "The model requested a tool. Check for a final assistant reply.",
+    afterFinish: "More text arrived after a stop signal.",
+    afterEnd: "More events arrived after the end marker.",
+    snapshot: "The final text differs from the streamed text.",
+    snapshotOnly: "The final text has no corresponding deltas.",
+    repeatedPrefix: "The last response repeats the prefix. Check whether this is a full snapshot.",
+    blank: "No nonblank text was recovered.",
+    capture: "Review capture issues before scoring."
+  };
+  const earlier = problem.evidence?.priorEvent;
+  return "Review   #" + problem.event + "  L" + problem.line +
+    (earlier ? "  (compare #" + earlier + ")" : "") + "  " +
+    (reason[problem.code] || "Review this capture before scoring.") + "\n";
+}
+
 function summary(report) {
   const t = report.timing;
   const lines = [
@@ -172,6 +202,10 @@ function summary(report) {
     lines.push("         #" + item.event + "  L" + item.line + "  " + item.code);
   }
   if (report.issueCount > 10) lines.push("         See --json for all " + report.issueCount + " issues.");
+  if (report.singleAnswer) {
+    lines.push(report.singleAnswer.finding ? answerMessage(report.singleAnswer.finding).trimEnd() :
+      "Answer   No warning found in the recorded fields.");
+  }
   return lines.join("\n") + "\n" + arrayHint(report.issues);
 }
 
@@ -185,7 +219,14 @@ async function main(args) {
     const config = options(args);
     mode = config.mode;
     const tape = parse(await readCapture(config.path), { plainSSE: config.plainSSE });
-    process.exitCode = tape.issues.length ? 1 : 0;
+    let finding = config.singleAnswer ? inspectAnswer(tape) : null;
+    // The inspector tolerates repeated empty terminators. The CLI still
+    // requires a clean recording, with a location for every withheld answer.
+    if (config.singleAnswer && !finding && tape.issues.length) {
+      const { index, code } = tape.issues[0];
+      finding = { code: "capture", event: index + 1, line: tape.events[index].line, evidence: { parserCode: code } };
+    }
+    process.exitCode = tape.issues.length || finding ? 1 : 0;
     if (mode === "markdown") {
       process.stdout.write(issueReport(tape, { lang: config.lang }).markdown);
       return;
@@ -194,6 +235,11 @@ async function main(args) {
       if (config.segment && config.segment > tape.segments.length) throw new Error("segment");
       const hint = arrayHint(diagnostics(tape).issues);
       if (hint) process.stderr.write(hint);
+      if (config.singleAnswer && process.exitCode) {
+        process.stderr.write((finding ? answerMessage(finding) : "Capture has issues.\n") +
+          "No text written. Check --single-answer --json for details.\n");
+        return;
+      }
       if (tape.segments.length > 1 && !config.segment && !config.join) {
         process.stderr.write("Found " + tape.segments.length + " text segments. No text written. " +
           "Use --text --segment N (1–" + tape.segments.length + ") or --text --join to concatenate them.\n");
@@ -205,6 +251,7 @@ async function main(args) {
       return;
     }
     const report = diagnostics(tape);
+    if (config.singleAnswer) report.singleAnswer = { review: process.exitCode === 1, finding };
     process.stdout.write(mode === "json" ? JSON.stringify(report) + "\n" : summary(report));
   } catch (err) {
     process.exitCode = 2;

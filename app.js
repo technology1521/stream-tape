@@ -260,6 +260,31 @@
     frame = requestAnimationFrame(tick);
   }
 
+  function showAnswerReview() {
+    const finding = StreamTape.inspectAnswer(tape);
+    // The capture banner already handles framing problems and separate segments.
+    const panel = $("answerNotice");
+    panel.hidden = !finding || (tape.issues.length > 0 &&
+      ["capture", "afterEnd", "blank"].includes(finding.code));
+    if (panel.hidden) return;
+    const { event, line, evidence } = finding;
+    const key = "review_" + finding.code;
+    $("answerReason").textContent = label(Object.hasOwn(window.tapeLabels, key) ? key : "review_capture");
+    $("answerPlace").textContent = " · #" + event + " · L" + line;
+    function inspect(number) {
+      pause();
+      raw = true;
+      jump(number, true);
+      reader.focus();
+    }
+    const earlier = evidence.priorEvent;
+    $("compareAnswer").hidden = !(earlier && earlier < event);
+    $("compareAnswer").textContent = earlier ? label("earlierReply") + earlier : "";
+    $("compareAnswer").onclick = earlier ? () => inspect(earlier) : null;
+    $("inspectAnswer").textContent = label("inspectReply") + event;
+    $("inspectAnswer").onclick = () => inspect(event);
+  }
+
   function showIssue() {
     const issue = tape.issues[issueIndex];
     $("issues").hidden = !issue;
@@ -284,6 +309,7 @@
     $("localOnly").hidden = sampleIds.includes(id);
     record = id === "local" ? local : makeSample(id, lang);
     tape = parsed || StreamTape.parse(record.source, { plainSSE: record.plainSSE });
+    showAnswerReview();
     $("plainNotice").hidden = !tape.plainSSE;
     $("clockNotice").hidden = !tape.timingProblem;
     $("clockReason").textContent = StreamTape.timingLocation(tape, lang === "zh");

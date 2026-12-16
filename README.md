@@ -23,6 +23,23 @@ Extract the ZIP, open `START.html` and choose English. Both fictional streams de
 
 Use **←** and **→** to step through events, or drag the time cursor to seek. **Space** toggles playback when the page background has focus. Adjust playback speed from 0.25× to 8×.
 
+### Could two answers pass as one?
+
+[Replay two replies](https://technology1521.github.io/stream-tape/#sample=split&event=2&lang=en). The recovered text says `AB`. Choose **Compare #1** and **Inspect #2**. The first reply sent `A`, the second sent `B`. Neither sent `AB`. The stream ended cleanly, but an exact match on the joined text would give a false pass.
+
+To check [the same recording](examples/two-replies.sse) before scoring, use these commands from the repository root.
+
+```sh
+node cli.cjs --single-answer --json examples/two-replies.sse
+node cli.cjs --single-answer --text examples/two-replies.sse
+```
+
+Both exit with code 1. The JSON report keeps the parser status `complete` and adds `singleAnswer.review` and `singleAnswer.finding`. Here the finding is `replyId` at event 2, line 3, with `priorEvent` 1 in `evidence`. It includes positions and fixed labels without the IDs or reply text. Text mode leaves stdout empty on review and sends a hint to stderr. Check the exit code before feeding text to another program.
+
+The check looks for capture issues, blank replies, candidate or message changes, tool turns, text after a stop and conflicting final snapshots. The browser shows the first concern alongside playback. **Save text** and the ordinary `--text` command are still for recovery. The stricter option works with `--plain-sse` for literal text. It cannot be combined with `--join`, `--segment` or `--markdown`.
+
+A clean check only covers the recorded fields. Missing or reused IDs can hide a join. A repeated final prefix may also be a legitimate chunk. Code that knows the sender always appends `response` can use `StreamTape.inspectAnswer(tape, { finalResponse: "delta" })` to skip that heuristic. Explicit final snapshots are still checked. For programmatic scoring, require a complete parse with no issues and one nonblank segment as well as a null finding.
+
 ### Keep a citation like [1] in a plain SSE reply
 
 Paste these four events into **Import stream**. Leave a blank line after the final marker.
@@ -86,7 +103,7 @@ To read a pipe, pass `-` or omit the path. For example, in a POSIX shell use `ca
 | Exit | Meaning | Output |
 | --- | --- | --- |
 | `0` | Complete capture or help | Summary, Markdown, JSON, text or help on stdout |
-| `1` | Parsed with issues, including a missing end marker or server error | Report on stdout. Text mode warns on stderr and outputs text only when the segment choice is clear |
+| `1` | Capture issues or a `--single-answer` finding | Ordinary text recovery requires a clear segment choice. With `--single-answer`, text is withheld and a hint goes to stderr |
 | `2` | Bad arguments, unreadable input, invalid UTF-8, no usable input, exceeded limits or output failure | For input and usage errors stdout stays empty. With `--json`, stderr contains a single error object |
 
 Default output and `--json` exclude paths, model names, raw text, absolute timestamps and server error details. The summary shows up to 10 issues. JSON schema version 1 includes every issue as `{code, event, line}` with one-based positions. For recorded timing, `durationMs` and `firstTextMs` start at the first event. `longestGapEvent` is the event immediately after the longest gap. When timestamps are missing, partial or out of order, `timing.mode` is `simulated` and the measured fields are `null`.
@@ -99,7 +116,7 @@ Only `--text` emits the recovered transcript. Treat this output as private, incl
 
 Open the [820 ms pause](https://technology1521.github.io/stream-tape/#sample=orbit&event=20&lang=en), [broken final event](https://technology1521.github.io/stream-tape/#sample=cut&event=10&lang=en) or [server error](https://technology1521.github.io/stream-tape/#sample=error&event=8&lang=en). Step to any event and choose **Copy demo link**. The recipient opens that example paused at the same event. Even offline, the button copies a public demo address.
 
-For a local file, append `#sample=orbit&event=20&lang=en` to the address of `index.html`. Use `orbit`, `cut` or `error` with a one-based event number. Event 0 means the start before the first event. Language is optional. Use `en` or `zh` to pin the sample text and event numbering. The two translations can have different event counts. Invalid links show a notice and leave the current view in place, or open the default example on a fresh load.
+For a local file, append `#sample=orbit&event=20&lang=en` to the address of `index.html`. Use `orbit`, `cut`, `error` or `split` with a one-based event number. Event 0 means the start before the first event. Language is optional. Use `en` or `zh` to pin the sample text and event numbering. The two translations can have different event counts. Invalid links show a notice and leave the current view in place, or open the default example on a fresh load.
 
 **Copy diagnostics** works on both demos and imported captures. It copies the timing source, event and issue counts, the longest text pause and its endpoints when available, and one entry per issue. For example, `#2 · L3 · error` means event 2 begins on line 3 and reports a stream error. The summary excludes the file name, model name, original text and server error details. Imported captures never get a share link. The app sends no capture data to a URL or network. If clipboard access is unavailable, select the text in the dialog and copy it manually.
 
@@ -156,7 +173,7 @@ Use UTF-8, up to **2 MiB and 12,000 events** per capture. A screenshot, HAR, JSO
 The root folder is a static site suitable for GitHub Pages. The same parser runs in Node and the browser. Run the unit tests with Node.js 20 or newer.
 
 ```sh
-node --test tests/parser.test.cjs tests/cli.test.cjs tests/report.test.cjs
+node --test tests/parser.test.cjs tests/cli.test.cjs tests/report.test.cjs tests/answer.test.cjs
 ```
 
 For the optional offline integration check, install Chrome and make the `playwright` package available to Node. The check covers both languages, transport controls, file input, drag and drop, a UTF-8 download and screen widths from 320 to 1440 pixels.
