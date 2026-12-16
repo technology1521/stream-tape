@@ -6,6 +6,8 @@
 
 ![Stream Tape 回放月球失物招领处的故事，右侧列出原始事件和间隔](docs/preview-zh.png)
 
+[看 12 秒回放，跟着四条记录算一遍](https://technology1521.github.io/zh/notes/sse-timing/)，了解哪些等待时间能从记录中测出来。
+
 ### 先试一下
 
 1. 下载仓库 ZIP，解压并双击 **index.html**。保留同目录的脚本和样式文件。无需安装、服务器、API 密钥或网络连接。
@@ -14,6 +16,30 @@
 4. 将文件直接拖入页面，或点击 **导入记录** 粘贴文本。**保存 .txt** 会导出全部已还原的文本，即使回放停在中途。
 
 按 **←** 和 **→** 逐个查看事件，也可以拖动时间轴定位。页面背景获得焦点时按空格播放或暂停。支持 0.25× 到 8× 倍速。
+
+### 在终端检查已保存的记录
+
+解压源码 ZIP，在根目录运行以下命令，需要 Node.js 20 或更新版本。[命令行入口](cli.cjs) 复用浏览器版的 [解析器](tape.js)，无需安装依赖。单文件 HTML 供浏览器使用。
+
+```sh
+node cli.cjs examples/pause.sse
+node cli.cjs --json examples/incomplete.jsonl
+node cli.cjs --text examples/pause.sse > recovered.txt
+```
+
+第一条命令会报告 **4 个事件**，首段文本出现在 **240 毫秒**，第 3 个事件之前停顿了 **820 毫秒**。第二条命令使用 [未完成的 JSONL 示例](examples/incomplete.jsonl)，会定位到第 3 行、第 3 个事件，并按预期返回退出码 1。第三条命令向标准输出写入 `Hello world`，末尾不额外换行。重定向请使用新文件名，避免覆盖已有内容。
+
+读取管道时，可以传入 `-` 或省略路径。PowerShell 示例为 `Get-Content -Raw -Encoding utf8 examples/pause.sse | node cli.cjs --json -`。在 POSIX 终端可使用 `cat examples/pause.sse | node cli.cjs --json -`。直接传入文件路径可以避免终端转换编码或换行符。文件名以短横线开头时，在文件名前加 `--`。
+
+| 退出码 | 含义 | 输出 |
+| --- | --- | --- |
+| `0` | 正常结束或查看帮助 | 摘要、JSON、恢复文本或帮助写入标准输出 |
+| `1` | 已解析，但存在缺少结束标记、服务端报错等异常 | 标准输出仍有报告。`--text` 模式将已恢复的文字写入标准输出，提示写入标准错误 |
+| `2` | 参数错误、无法读取、UTF-8 无效、没有可用输入、超过限制或输出失败 | 输入和参数错误时，标准输出为空。`--json` 模式将一个错误对象写入标准错误 |
+
+默认摘要和 `--json` 都不含文件路径、模型名、原文、绝对时间戳或服务端错误详情。摘要最多展示 10 条异常。JSON 结构版本为 1，包含所有异常的 `{code, event, line}`，事件号和行号均从 1 开始。有完整时间戳时，`durationMs` 和 `firstTextMs` 从首个事件起算，`longestGapEvent` 指向最长间隔后的首个事件。时间戳缺失、不全或倒序时，`timing.mode` 为 `simulated`，实测相关字段均为 `null`。
+
+只有 `--text` 会输出恢复的原文。请留意自动化日志中可能出现的私人内容。命令行每次读取一个本地文件，或将标准输入读至结束后处理，最多 2 MiB、12,000 个事件。全程无需网络。运行 `node cli.cjs --help` 查看用法。
 
 ### 分享能复现的案例
 
@@ -66,7 +92,7 @@ data: [DONE]
 仓库根目录可以直接用于 GitHub Pages 静态托管。浏览器与 Node 使用同一份解析器。运行单元测试需要 Node.js 20 或更新版本。
 
 ```sh
-node --test tests/parser.test.cjs
+node --test tests/parser.test.cjs tests/cli.test.cjs
 ```
 
 可选的离线浏览器测试需要本机安装 Chrome 和 Node 可用的 `playwright` 包。它覆盖中英文、回放控制、文件选择、拖放、UTF-8 下载和 320 至 1440 像素的布局。

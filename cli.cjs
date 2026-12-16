@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+"use strict";
+
+const { createReadStream } = require("node:fs");
+const { stat } = require("node:fs/promises");
+const { parse, MAX_BYTES, MAX_EVENTS } = require("./tape.js");
+
+const help = [
+  "Stream Tape · Inspect one local SSE or JSONL capture",
+  "",
+  "  node cli.cjs [--json | --text] [--] <file | ->",
+  "  node cli.cjs --help",
+  "",
+  "  <file>     Read a local UTF-8 file. Use -- before a name starting with a dash.",
+  "  -          Read stdin. A pipe or input redirection also works without a path.",
+  "  --json     Print machine-readable diagnostics without transcript or raw events.",
+  "  --text     Write only the recovered transcript to stdout, without an extra newline.",
+  "",
+  "Default output is a short summary. Non-recorded timing has no measured values.",
+  "Limits: " + MAX_BYTES + " bytes and " + MAX_EVENTS + " events.",
+  "Exit codes: 0 complete, 1 capture issues, 2 usage or input/output error."
+].join("\n") + "\n";
+
+const errors = {
+  usage: "Expected one source and at most one output mode. Run node cli.cjs --help.",
+  localOnly: "Use a local file or pipe its contents into stdin.",
+  unreadable: "Cannot read this input. Choose a readable regular file or stdin.",
+  encoding: "The capture must be valid UTF-8.",
+  tooLarge: "Input exceeds 2 MiB.",
+  tooMany: "Input exceeds 12,000 events.",
+  empty: "The capture is empty.",
+  noData: "No SSE data fields or JSONL events found.",
+  failed: "Could not inspect this capture."
+};
+
+function options(args) {
+  let mode = "summary";
+  let path;
+  let positional = false;
+  for (const arg of args) {
+    if (!positional && arg === "--") positional = true;
+    else if (!positional && (arg === "--json" || arg === "--text")) {
+      if (mode !== "summary") throw new Error("usage");
+      mode = arg.slice(2);
+    } else if (!positional && arg !== "-" && arg.startsWith("-")) {
+      throw new Error("usage");
+    } else {
+      if (path !== undefined || !arg) throw new Error("usage");
+      path = arg;
+    }
+  }
+  if (path === undefined && (positional || process.stdin.isTTY)) throw new Error("usage");
+  return { mode, path: path ?? "-" };
+}
+
+async function readCapture(path) {
+  let input;
+  if (path === "-") input = process.stdin;
+  else {
+    // Only literal local file paths. Do not hand URLs or UNC paths to the OS.
+    if (/^(?:[\\/]{2}|[a-z][a-z0-9+.-]+:)/i.test(path)) throw new Error("localOnly");
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile()) throw new Error("unreadable");
+    if (info.size > MAX_BYTES) throw new Error("tooLarge");
+    input = createReadStream(path);
+  }
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of input) {
+      size += chunk.length;
+      if (size > MAX_BYTES) throw new Error("tooLarge");
+      chunks.push(chunk);
+    }
+  } catch (err) {
+    throw new Error(err.message === "tooLarge" ? "tooLarge" : "unreadable");
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
+  } catch {
+    throw new Error("encoding");
+  }
+}
+
+// Project only parser-owned codes and numeric counters. Never copy raw events,
+// paths, event names, model identifiers, error detail or transcript into reports.
+function diagnostics(tape) {
+  const recorded = tape.timing === "recorded";
+  const gap = recorded && tape.events.length > 1 ? tape.events[Math.max(1, tape.gapIndex)] : null;
+  return {
+    schemaVersion: 1,
+    format: tape.format,
+    status: tape.status,
+    eventCount: tape.events.length,
+    textBytes: Buffer.byteLength(tape.text, "utf8"),
+    timing: {
+      mode: recorded ? "recorded" : "simulated",
+      reason: recorded ? null : tape.timing === "mixed" ? "partial_or_unordered" : "no_timestamps",
+      durationMs: recorded ? tape.duration : null,
+      firstTextMs: recorded ? tape.firstText : null,
+      longestGapMs: gap?.gap ?? null,
+      longestGapEvent: gap ? Math.max(1, tape.gapIndex) + 1 : null
+    },
+    issueCount: tape.issues.length,
+    issues: tape.issues.map(({ code, index }) => ({ code, event: index + 1, line: tape.events[index].line }))
+  };
+}
+
+function summary(report) {
+  const t = report.timing;
+  const lines = [
+    "Stream Tape  |  " + report.format.toUpperCase() + "  |  " + report.status,
+    "Events   " + report.eventCount + "  ·  " + report.textBytes + " recovered UTF-8 bytes"
+  ];
+  if (t.mode === "recorded") {
+    const ms = value => value === null ? "n/a" : value + " ms";
+    lines.push("Timing   recorded from first event  ·  " + ms(t.durationMs) + " total",
+      "         first text " + ms(t.firstTextMs) + "  ·  longest gap " + ms(t.longestGapMs) +
+      (t.longestGapEvent ? " before #" + t.longestGapEvent : ""));
+  } else {
+    const reason = t.reason === "no_timestamps" ? "no timestamps" : "partial or unordered timestamps";
+    lines.push("Timing   simulated (" + reason + ")  ·  no measured timings");
+  }
+  lines.push("Issues   " + report.issueCount);
+  for (const item of report.issues.slice(0, 10)) {
+    lines.push("         #" + item.event + "  L" + item.line + "  " + item.code);
+  }
+  if (report.issueCount > 10) lines.push("         See --json for all " + report.issueCount + " issues.");
+  return lines.join("\n") + "\n";
+}
+
+async function main(args) {
+  if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
+    process.stdout.write(help);
+    return;
+  }
+  let mode;
+  try {
+    const config = options(args);
+    mode = config.mode;
+    const tape = parse(await readCapture(config.path));
+    process.exitCode = tape.issues.length ? 1 : 0;
+    if (mode === "text") {
+      process.stdout.write(tape.text);
+      if (tape.issues.length) process.stderr.write("Capture has issues. Check --json before using recovered text.\n");
+      return;
+    }
+    const report = diagnostics(tape);
+    process.stdout.write(mode === "json" ? JSON.stringify(report) + "\n" : summary(report));
+  } catch (err) {
+    process.exitCode = 2;
+    const code = Object.hasOwn(errors, err.message) ? err.message : "failed";
+    const message = errors[code];
+    const jsonError = mode === "json" || (!mode && args.includes("--json"));
+    process.stderr.write(jsonError ? JSON.stringify({ schemaVersion: 1, error: code }) + "\n" :
+      "Stream Tape  |  " + message + "\n");
+  }
+}
+
+for (const pipe of [process.stdout, process.stderr]) {
+  pipe.on("error", () => { process.exitCode = 2; });
+}
+main(process.argv.slice(2));

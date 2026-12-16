@@ -6,6 +6,8 @@
 
 ![Stream Tape replaying a story, with an 820 ms pause in the event log](docs/preview.png)
 
+[Watch the 12-second replay and follow the four-event example](https://technology1521.github.io/notes/sse-timing/) to see which intervals a capture can measure.
+
 ### Try it in 30 seconds
 
 1. Download the repository ZIP, extract it, and open **index.html** in a modern browser. Keep the files together. No install, server, API key or internet connection is required.
@@ -14,6 +16,30 @@
 4. Drag in your own file or choose **Import stream** to paste a capture. **Save .txt** always exports the entire recovered transcript, even while paused.
 
 Use **←** and **→** to step through events, or drag the time cursor to seek. **Space** toggles playback when the page background has focus. Adjust playback speed from 0.25× to 8×.
+
+### Check saved streams in a terminal
+
+Extract the source ZIP and run the commands below from its root with Node.js 20 or newer. The [CLI](cli.cjs) uses the browser parser in [tape.js](tape.js), with no packages to install. The standalone browser HTML is separate.
+
+```sh
+node cli.cjs examples/pause.sse
+node cli.cjs --json examples/incomplete.jsonl
+node cli.cjs --text examples/pause.sse > recovered.txt
+```
+
+The first command reports **4 events**, first text at **240 ms** and an **820 ms** gap before event 3. The second command intentionally exits with code 1. Its [sample JSONL](examples/incomplete.jsonl) ends early at event 3, line 3. The third command writes exactly `Hello world` to stdout with no added newline. Use a new destination file when redirecting output.
+
+To read a pipe, pass `-` or omit the path. For example, in a POSIX shell use `cat examples/pause.sse | node cli.cjs --json -`. In PowerShell use `Get-Content -Raw -Encoding utf8 examples/pause.sse | node cli.cjs --json -`. Supplying the file directly avoids shell encoding or line-ending conversions. Pass `--` before a filename starting with a dash.
+
+| Exit | Meaning | Output |
+| --- | --- | --- |
+| `0` | Complete capture or help | Summary, JSON, text or help on stdout |
+| `1` | Parsed with issues, including a missing end marker or server error | Usable report on stdout. In `--text` mode, recovered text goes to stdout and a warning to stderr |
+| `2` | Bad arguments, unreadable input, invalid UTF-8, no usable input, exceeded limits or output failure | For input and usage errors stdout stays empty. With `--json`, stderr contains a single error object |
+
+Default output and `--json` exclude paths, model names, raw text, absolute timestamps and server error details. The summary shows up to 10 issues. JSON schema version 1 includes every issue as `{code, event, line}` with one-based positions. For recorded timing, `durationMs` and `firstTextMs` start at the first event. `longestGapEvent` is the event immediately after the longest gap. When timestamps are missing, partial or out of order, `timing.mode` is `simulated` and the measured fields are `null`.
+
+Only `--text` emits the recovered transcript. Treat this output as private, including in automated logs. The CLI reads one local file or buffers stdin until EOF, up to 2 MiB and 12,000 events. It never contacts a service. Run `node cli.cjs --help` for syntax.
 
 ### Share a reproducible example
 
@@ -66,7 +92,7 @@ Use one response at a time, in UTF-8, up to **2 MiB and 12,000 events**. A scree
 The root folder is a static site suitable for GitHub Pages. The same parser runs in Node and the browser. Run the unit tests with Node.js 20 or newer.
 
 ```sh
-node --test tests/parser.test.cjs
+node --test tests/parser.test.cjs tests/cli.test.cjs
 ```
 
 For the optional offline integration check, install Chrome and make the `playwright` package available to Node. The check covers both languages, transport controls, file input, drag and drop, a UTF-8 download and screen widths from 320 to 1440 pixels.
