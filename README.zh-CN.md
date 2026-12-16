@@ -57,6 +57,8 @@ data: [DONE]
 
 自动解析会把 `[1]` 当作 JSON 数组，还原出 `See.`，并提示第 2 个事件、第 3 行存在 `ambiguousArray` 异常。点**定位**核对原始事件。确认各个数据字段都在传递纯文本后，点**按纯文本重读**即可得到并保存 `See[1].`。点**恢复自动解析**可切回原来的结果。
 
+发送方究竟有没有发脚注？[对照三段录制](https://technology1521.github.io/zh/notes/missing-citation/)，看看原始事件。再用 [Prompt Race](https://technology1521.github.io/prompt-race/#checks-zh) 试试为什么只匹配一部分文字会给错误答案打满分。
+
 处理新记录时，可先勾选**按纯文本读取 SSE**，再打开文件、粘贴或拖入导入框。直接拖到主页面会自动解析。切换语言、查看内置示例后返回时，会保留这份记录的解析选择。每次新导入默认自动解析。
 
 下载源码后，在根目录运行 `node cli.cjs --plain-sse --text examples/citation.sse`，即可复现[引用样例](examples/citation.sse)。省略 `--plain-sse` 时，这份样例的退出码为 1，文本模式会向标准错误输出提示。这个选项也可配合报告或分段导出。请用自动解析读取 JSONL。

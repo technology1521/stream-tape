@@ -57,6 +57,8 @@ data: [DONE]
 
 Automatic parsing treats `[1]` as a JSON array, shows `See.` and flags event 2, line 3 with `ambiguousArray`. Choose **Inspect** to check the event. If every data field carries plain text, choose **Try plain text** to recover `See[1].` and save it. **Use automatic parsing** restores the original interpretation.
 
+Was the footnote sent in the first place? [Compare three short recordings](https://technology1521.github.io/notes/missing-citation/). Then use [Prompt Race](https://technology1521.github.io/prompt-race/#checks) to see when a partial match can give a wrong answer full credit.
+
 For a new capture, select **Read SSE data as plain text** before opening a file, pasting or dropping it in the import dialog. Dropping onto the main page uses automatic parsing. The choice follows the loaded capture across language and sample changes. Each new import starts in automatic mode.
 
 From the repository root, run `node cli.cjs --plain-sse --text examples/citation.sse` on the [included file](examples/citation.sse). Without the flag this example exits with code 1 and text mode warns on stderr. The flag also works with reports and segment selection. JSONL requires automatic parsing.
