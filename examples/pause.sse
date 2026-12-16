@@ -1,0 +1,12 @@
+: t_ms=100
+data: {"choices":[{"delta":{"role":"assistant"}}]}
+
+: t_ms=340
+data: {"choices":[{"delta":{"content":"Hello"}}]}
+
+: t_ms=1160
+data: {"choices":[{"delta":{"content":" world"}}]}
+
+: t_ms=1190
+data: [DONE]
+

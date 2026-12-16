@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Replay AI response streams, inspect event boundaries and save the text. Works offline with SSE and JSONL files.">
+  <title>Stream Tape · AI stream replay</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="tape.js" defer></script>
+  <script src="samples.js" defer></script>
+  <script src="labels.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="open" viewBox="0 0 24 24"><path d="M3 17v3h18v-3M12 16V3m-5 5 5-5 5 5"/></symbol>
+    <symbol id="save" viewBox="0 0 24 24"><path d="M3 17v3h18v-3M12 3v13m-5-5 5 5 5-5"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3v18l15-9Z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M5 5v14"/><path fill="currentColor" stroke="none" d="M19 4v16L7 12Z"/></symbol>
+    <symbol id="forward" viewBox="0 0 24 24"><path d="M19 5v14"/><path fill="currentColor" stroke="none" d="M5 4v16l12-8Z"/></symbol>
+    <symbol id="again" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7.5M3 5v6h6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="warn" viewBox="0 0 24 24"><path d="M12 7v6m0 4v.1"/><circle cx="12" cy="12" r="10"/></symbol>
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M3 9v6m6-11v16m6-13v10m6-7v4"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  </svg>
+
+  <header>
+    <div class="brand"><img src="mark.svg" width="42" height="35" alt=""><h1>Stream Tape</h1><span data-word="tagline"></span></div>
+    <div class="offline"><svg><use href="#lock"/></svg><span data-word="offline"></span></div>
+    <button id="lang" class="btn light"></button>
+    <button id="import" class="btn primary"><svg><use href="#open"/></svg><span data-word="import"></span></button>
+  </header>
+  <main>
+    <section class="deck" aria-labelledby="tapeName">
+      <div class="source">
+        <div class="pick">
+          <span class="source-label mono" id="sourceLabel"></span>
+          <h2 id="tapeName"></h2>
+          <svg><use href="#down"/></svg>
+          <select id="samples" data-label="samples"></select>
+        </div>
+        <div id="state"><svg><use href="#tick"/></svg><span></span></div>
+      </div>
+
+      <div class="meter">
+        <div class="readout">
+          <div class="counter mono"><span id="clock"></span><span id="ms"></span></div>
+          <div class="duration mono"><span data-word="of"></span> <span id="duration"></span></div>
+          <div class="mode" id="mode"></div>
+        </div>
+        <div class="scope">
+          <div class="axes mono"><span id="scaleLabel"></span><span id="hoverInfo"></span></div>
+          <div class="track">
+            <svg id="graph" aria-hidden="true"></svg>
+            <input id="seek" type="range" min="0" max="1" step="0.00001" value="0" data-label="seek">
+          </div>
+          <div id="ruler" class="mono" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="transport">
+        <div class="buttons">
+          <button class="icon" id="reset" data-label="reset"><svg><use href="#again"/></svg></button>
+          <button class="icon" id="prev" data-label="prev"><svg><use href="#back"/></svg></button>
+          <button class="icon" id="toggle" data-label="play"><svg><use href="#play"/></svg></button>
+          <button class="icon" id="next" data-label="next"><svg><use href="#forward"/></svg></button>
+          <div class="speed-pick">
+            <span class="mono" id="rate">1×</span>
+            <svg><use href="#down"/></svg>
+            <select id="speed" data-label="speed">
+              <option value=".25">0.25×</option><option value=".5">0.5×</option>
+              <option value="1" selected>1×</option><option value="2">2×</option>
+              <option value="4">4×</option><option value="8">8×</option>
+            </select>
+          </div>
+        </div>
+        <div class="details">
+          <div><small data-word="events"></small><span id="count" class="mono"></span></div>
+          <div><small data-word="first"></small><span id="first" class="mono"></span></div>
+          <button id="gap"><small data-word="gap"></small><span class="mono" id="gapValue"></span><svg><use href="#arrow"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <div id="issues" hidden>
+      <svg><use href="#warn"/></svg><span id="notice"></span>
+      <button id="findIssue" class="btn light"><span id="issueNumber"></span><svg><use href="#arrow"/></svg></button>
+    </div>
+
+    <div class="inspection">
+      <section class="card reading" aria-labelledby="textTab">
+        <div class="card-head">
+          <div class="tabs">
+            <button id="textTab" aria-pressed="true" data-word="transcript"></button>
+            <button id="rawTab" aria-pressed="false" data-word="raw"></button>
+          </div>
+          <button id="export" class="btn light" data-label="download"><svg><use href="#save"/></svg><span data-word="save"></span></button>
+        </div>
+        <div id="reader" tabindex="0" dir="auto"><span id="previous"></span><mark id="added"></mark><span id="empty"></span></div>
+        <div class="reader-foot mono">
+          <span id="sourceInfo"></span>
+          <span id="characters"></span>
+        </div>
+      </section>
+      <section class="card log" aria-labelledby="logTitle">
+        <div class="card-head">
+          <h2 id="logTitle"><svg><use href="#wave"/></svg><span data-word="log"></span></h2>
+          <button id="end" class="btn light"><span data-word="end"></span><svg><use href="#arrow"/></svg></button>
+        </div>
+        <div class="columns mono"><span>#</span><span data-word="event"></span><span data-word="preview"></span><span id="deltaLabel"></span></div>
+        <div id="list" tabindex="0" role="group" data-label="log"></div>
+      </section>
+    </div>
+    <footer>
+      <span data-word="hint"></span>
+      <div><kbd>Space</kbd> <span data-word="playPause"></span> <kbd>←</kbd> <kbd>→</kbd> <span data-word="step"></span></div>
+    </footer>
+  </main>
+
+  <dialog id="editor" aria-labelledby="dialogTitle">
+    <div class="modal-head">
+      <h2 id="dialogTitle" data-word="import"></h2>
+      <button class="icon" id="cancel" data-label="close"><svg><use href="#close"/></svg></button>
+    </div>
+    <p data-word="local"></p>
+    <textarea id="input" dir="auto" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" data-label="input"></textarea>
+    <div class="modal-actions">
+      <input id="file" type="file" accept=".txt,.log,.sse,.jsonl,.ndjson,.json,text/*" hidden>
+      <button class="btn light" id="choose" data-word="choose"></button>
+      <button class="btn light" id="editCurrent" data-word="current"></button>
+      <button class="btn primary" id="load" data-word="load"></button>
+    </div>
+    <p id="problem" role="alert"></p>
+    <details>
+      <summary data-word="format"></summary>
+      <p data-word="convention"></p>
+      <pre>: t_ms=0
+data: {"delta":"Hi"}
+
+: t_ms=240
+data: [DONE]
+
+</pre>
+    </details>
+  </dialog>
+  <div id="drop" hidden><div><svg><use href="#open"/></svg><span data-word="drop"></span></div></div>
+  <noscript>Enable JavaScript to replay a stream. 请启用 JavaScript。</noscript>
+</body>
+</html>
