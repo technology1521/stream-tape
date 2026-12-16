@@ -17,6 +17,7 @@
   const graph = $("graph");
   const editor = $("editor");
   const field = $("input");
+  const plainOption = $("plainSSE");
   const seek = $("seek");
   const segmentPicker = $("segment");
   const space = document.createElement("div");
@@ -264,8 +265,10 @@
     $("issues").hidden = !issue;
     if (!issue) return;
     const key = window.tapeLabels[issue.code + "Issue"] ? issue.code + "Issue" : issue.code;
-    $("notice").textContent = "#" + pad(issue.index + 1) + "  ·  " + label(key) +
+    $("notice").textContent = "#" + pad(issue.index + 1) + "  ·  L" + tape.events[issue.index].line + "  ·  " + label(key) +
       (issue.detail ? "  " + issue.detail.slice(0, 300) : "");
+    $("tryPlain").hidden = id !== "local" || tape.format !== "sse" || tape.plainSSE ||
+      issue.code !== "ambiguousArray";
     $("issueNumber").textContent = label("goIssue") +
       (tape.issues.length > 1 ? " " + (issueIndex + 1) + "/" + tape.issues.length : "");
   }
@@ -280,7 +283,10 @@
     $("copyLink").hidden = !sampleIds.includes(id);
     $("localOnly").hidden = sampleIds.includes(id);
     record = id === "local" ? local : makeSample(id, lang);
-    tape = parsed || StreamTape.parse(record.source);
+    tape = parsed || StreamTape.parse(record.source, { plainSSE: record.plainSSE });
+    $("plainNotice").hidden = !tape.plainSSE;
+    $("clockNotice").hidden = !tape.timingProblem;
+    $("clockReason").textContent = StreamTape.timingLocation(tape, lang === "zh");
     let total = 0;
     let segment = 0;
     for (const [i, event] of tape.events.entries()) {
@@ -399,6 +405,7 @@
     copyAttempt++;
     notice("");
     $("problem").textContent = "";
+    plainOption.checked = false;
     field.value = "";
     if (!editor.open) editor.showModal();
     field.focus();
@@ -407,21 +414,22 @@
     if (!editor.open) openEditor();
     $("problem").textContent = label(key);
   }
-  function importSource(source, title) {
+  function importSource(source, title, plainSSE) {
     let parsed;
     try {
-      parsed = StreamTape.parse(source);
+      parsed = StreamTape.parse(source, { plainSSE });
     } catch (err) {
       problem(window.tapeLabels[err.message] ? err.message : "fileError");
       return;
     }
-    local = { source, title };
+    local = { source, title, plainSSE };
     if (editor.open) editor.close();
     field.value = "";
     load("local", undefined, parsed);
   }
   async function importFiles(files) {
     const version = ++readVersion;
+    const plainSSE = editor.open && plainOption.checked;
     if (files.length !== 1) return problem("oneFile");
     const file = files[0];
     if (file.size > StreamTape.MAX_BYTES) return problem("tooLarge");
@@ -433,7 +441,7 @@
       if (readVersion === version) problem("fileError");
       return;
     }
-    if (readVersion === version) importSource(text, file.name);
+    if (readVersion === version) importSource(text, file.name, plainSSE);
   }
 
   $("lang").onclick = () => {
@@ -504,6 +512,7 @@
   });
   $("editCurrent").onclick = () => {
     field.value = record.source;
+    plainOption.checked = tape.plainSSE;
     $("problem").textContent = "";
     field.focus();
   };
@@ -512,7 +521,15 @@
     if (e.target.files.length) importFiles(e.target.files);
     e.target.value = "";
   };
-  $("load").onclick = () => importSource(field.value, "");
+  $("load").onclick = () => importSource(field.value, "", plainOption.checked);
+  $("tryPlain").onclick = () => importSource(local.source, local.title, true);
+  $("useAuto").onclick = () => importSource(local.source, local.title, false);
+  $("findClock").onclick = () => {
+    pause();
+    raw = true;
+    jump(tape.timingProblem.event, true);
+    reader.focus();
+  };
   field.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();

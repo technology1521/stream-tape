@@ -114,19 +114,46 @@ test("multiple text segments require an explicit choice and preserve bytes and i
 });
 
 test("partial clocks and plain captures suppress all simulated measurement fields", () => {
-  for (const [source, reason] of [
-    ['{"delta":"x","t_ms":20}\n{"done":true}', "partial_or_unordered"],
-    ['{"delta":"x","t_ms":20}\n{"done":true,"t_ms":10}', "partial_or_unordered"],
+  for (const [source, reason, code] of [
+    ['{"delta":"x","t_ms":20}\n{"done":true}', "partial_or_unordered", "missing"],
+    ['{"delta":"x","t_ms":20}\n{"done":true,"t_ms":10}', "partial_or_unordered", "backward"],
+    ['{"delta":"x","t_ms":20}\n{"done":true,"t_ms":"not-a-time"}', "partial_or_unordered", "invalid"],
     ["data: hello\n\ndata: [DONE]\n\n", "no_timestamps"]
   ]) {
     const result = run(["--json"], source);
     assert.equal(result.status, 0);
     assert.deepEqual(JSON.parse(result.out).timing, {
-      mode: "simulated", reason, durationMs: null, firstTextMs: null, longestGapMs: null, longestGapEvent: null,
+      mode: "simulated", reason, ...(code ? { firstProblem: { code, event: 2, line: 2 } } : {}),
+      durationMs: null, firstTextMs: null, longestGapMs: null, longestGapEvent: null,
       longestTextGapMs: null, longestTextGapStartEvent: null, longestTextGapEndEvent: null
     });
-    assert.doesNotMatch(run(["-"], source).out, /\d+ ms/);
+    const summary = run(["-"], source).out;
+    assert.doesNotMatch(summary + result.out, /\d+ ms|not-a-time/);
+    if (code) assert.ok(summary.includes("#2  L2  " + code + " timestamp"));
   }
+});
+
+test("only explicit --plain-sse recovers array-shaped text and keeps warnings off stdout", () => {
+  const capture = 'data: private\n\ndata: [1]\n\ndata: .\n\ndata: [DONE]\n\n';
+  const auto = run(["--json"], capture);
+  assert.equal(auto.status, 1);
+  assert.deepEqual(JSON.parse(auto.out).issues, [{ code: "ambiguousArray", event: 2, line: 3 }]);
+  const warning = run(["--text"], capture);
+  assert.equal(warning.out, "private.");
+  assert.equal(warning.status, 1);
+  assert.match(warning.err, /#2 L3.*--plain-sse/);
+  assert.doesNotMatch(warning.err + auto.out, /private/);
+  assert.match(run([], capture).out, /--plain-sse/);
+  assert.deepEqual(run(["--plain-sse", "--text", "-"], capture), { status: 0, out: "private[1].", err: "" });
+  assert.equal(JSON.parse(run(["--plain-sse", "--json"], capture).out).plainSSE, true);
+  assert.match(run(["--markdown", "--plain-sse", "--lang", "zh"], capture).out, /纯文本/);
+  assert.equal(run(["--plain-sse", "--plain-sse"], capture).status, 2);
+  const bad = run(["--json", "--plain-sse"], '{"delta":"private"}');
+  assert.equal(bad.status, 2);
+  assert.deepEqual(JSON.parse(bad.err), { schemaVersion: 1, error: "plainSseOnly" });
+  const split = run(["--plain-sse", "--text", "--segment", "2"], capture + "data: [2]\n\ndata: [DONE]\n\n");
+  assert.equal(split.out, "[2]");
+  assert.equal(split.status, 1);
 });
 
 test("distinguishes a zero gap from an unavailable one and retains every issue in JSON", () => {

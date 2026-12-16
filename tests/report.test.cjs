@@ -104,6 +104,24 @@ test("ties, absent text and a single event have distinct semantics", () => {
   assert.match(equal.markdown, /50 ms \| Event 1 → 2/);
 });
 
+test("plain text and the first clock problem are labelled without input or original timestamps", () => {
+  const source = 'data: ["private"]\n: t_ms=1720000000000\n\nevent: done\n: t_ms=1710000000000\ndata: {}\n\n';
+  for (const lang of ["en", "zh"]) {
+    const tape = parse(source, { plainSSE: true });
+    const r = issueReport(tape, { lang });
+    const drawing = JSON.stringify(commands(r));
+    for (const value of [r.markdown, drawing]) {
+      assert.match(value, /#2 · L5/);
+      assert.match(value, /backward|倒序/);
+      assert.match(value, /Plain text|纯文本/);
+      assert.doesNotMatch(value, /private|172000000|171000000|\d+ ms/);
+    }
+    tape.timingProblem.code = "private-code";
+    assert.doesNotMatch(issueReport(tape, { lang }).markdown, /private/);
+    assert.match(report(source, { lang }).markdown, /ambiguousArray \| 1 \| 1/);
+  }
+});
+
 test("diagnostic groups are bounded and unknown codes or free-form details stay private", () => {
   const tape = parse("data: [DONE]\n\n" + "data: private\n\n".repeat(MAX_EVENTS - 1));
   tape.issues.push({ index: 4, code: "private-object", detail: "private-detail" });

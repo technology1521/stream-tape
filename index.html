@@ -104,7 +104,16 @@
     </section>
     <div id="issues" hidden>
       <svg><use href="#warn"/></svg><span id="notice"></span>
+      <button id="tryPlain" class="btn light" data-word="tryPlain" hidden></button>
       <button id="findIssue" class="btn light"><span id="issueNumber"></span><svg><use href="#arrow"/></svg></button>
+    </div>
+    <div id="plainNotice" class="advice" hidden>
+      <span data-word="plainActive"></span>
+      <button id="useAuto" class="btn light" data-word="useAuto"></button>
+    </div>
+    <div id="clockNotice" class="advice" hidden>
+      <span id="clockReason"></span>
+      <button id="findClock" class="btn light" data-word="inspectClock"></button>
     </div>
 
     <div class="inspection">
@@ -148,6 +157,11 @@
       <button class="icon" id="cancel" data-label="close"><svg><use href="#close"/></svg></button>
     </div>
     <p data-word="local"></p>
+    <label class="plain-choice">
+      <input id="plainSSE" type="checkbox" autocomplete="off" aria-describedby="plainHelp">
+      <span data-word="plainChoice"></span>
+    </label>
+    <p id="plainHelp" data-word="plainHelp"></p>
     <textarea id="input" dir="auto" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" data-label="input"></textarea>
     <div class="modal-actions">
       <input id="file" type="file" accept=".txt,.log,.sse,.jsonl,.ndjson,.json,text/*" hidden>

@@ -244,6 +244,92 @@ const assert = require("node:assert/strict");
     await page.setViewportSize({ width: 1280, height: 850 });
     console.log("Text pause endpoints, redacted numbers and separate response downloads passed.");
 
+    const citation = "data: See\n\ndata: [1]\n\ndata: .\n\ndata: [DONE]\n\n";
+    const noOverflow = async selectors => {
+      for (const selector of selectors) {
+        assert.ok(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+          "Overflow at " + page.viewportSize().width + " on " + selector);
+      }
+    };
+    await page.setViewportSize({ width: 320, height: 750 });
+    await paste(citation);
+    assert.equal(await text("#reader"), "See.");
+    assert.match(await text("#notice"), /#02.*L3.*array/);
+    await noOverflow(["html", "#issues"]);
+    await click("#findIssue");
+    assert.equal(await text("#reader"), "data: [1]");
+    await click("#tryPlain");
+    assert.equal(await text("#reader"), "See[1].");
+    assert.ok(await page.isVisible("#plainNotice"));
+    assert.ok(await page.isHidden("#issues"));
+    assert.equal((await saveReport("#export", "stream-tape.txt")).toString(), "See[1].");
+    await click("#lang");
+    await noOverflow(["html", "#plainNotice"]);
+    await page.selectOption("#samples", "orbit");
+    assert.ok(await page.isHidden("#plainNotice"));
+    await page.selectOption("#samples", "local");
+    assert.equal(await text("#reader"), "See[1].");
+    await click("#import");
+    assert.ok(!await page.isChecked("#plainSSE"));
+    await click("#editCurrent");
+    assert.ok(await page.isChecked("#plainSSE"));
+    assert.equal(await page.inputValue("#input"), citation);
+    await noOverflow(["#editor"]);
+    await click("#cancel");
+    await click("#useAuto");
+    assert.equal(await text("#reader"), "See.");
+    await noOverflow(["html", "#issues"]);
+    await click("#lang");
+    await click("#import");
+    await page.check("#plainSSE");
+    await page.fill("#input", '{"done":true,"response":"private"}');
+    await click("#load");
+    assert.match(await text("#problem"), /JSONL/);
+    await noOverflow(["#editor"]);
+    await page.setInputFiles("#file", {
+      name: "plain.sse", mimeType: "text/plain", buffer: Buffer.from(citation)
+    });
+    await page.waitForSelector("#editor", { state: "hidden" });
+    assert.equal(await text("#reader"), "See[1].");
+    await click("#import");
+    await page.check("#plainSSE");
+    await page.fill("#input", "data:  A\ndata: [1]\n\ndata: [DONE]\n\n");
+    await page.locator("#input").press("Control+Enter");
+    assert.equal(await text("#reader"), " A\n[1]");
+    await page.evaluate(body => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([body], "new.sse", { type: "text/plain" }));
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+    }, citation);
+    await page.waitForSelector("#tryPlain");
+    assert.equal(await text("#reader"), "See.");
+    const clock = '{"t_ms":100,"delta":"private"}\n\n{"t_ms":90,"delta":"x"}\n{"t_ms":140,"done":true}';
+    await paste(clock);
+    assert.match(await text("#clockReason"), /went backward · #2 · L3/);
+    assert.equal(await text("#first"), "—");
+    assert.ok(await page.isHidden("#issues"));
+    await noOverflow(["html", "#clockNotice"]);
+    await click("#findClock");
+    assert.equal(await text("#count"), "2 / 3");
+    assert.equal(await text("#reader"), '{"t_ms":90,"delta":"x"}');
+    await click("#lang");
+    assert.match(await text("#clockReason"), /倒序 · #2 · L3/);
+    await noOverflow(["html", "#clockNotice"]);
+    await click("#openIssue");
+    assert.match(await page.inputValue("#markdown"), /倒序 · #2 · L3/);
+    assert.doesNotMatch(await page.inputValue("#markdown"), /private|100|90|140/);
+    await click("#closeIssue");
+    await click("#lang");
+    await paste(clock.replace('"t_ms":90,', ""));
+    assert.match(await text("#clockReason"), /Missing timestamp · #2 · L3/);
+    await paste(clock.replace("90", "-1"));
+    assert.match(await text("#clockReason"), /Invalid timestamp · #2 · L3/);
+    await paste(clock.replace("90", "110"));
+    assert.ok(await page.isHidden("#clockNotice"));
+    assert.equal(await text("#mode"), "Recorded");
+    await page.setViewportSize({ width: 1280, height: 850 });
+    console.log("SSE mode changes, array recovery, timing location, raw navigation and mobile controls passed.");
+
     await paste("This is not a stream.");
     assert.match(await text("#problem"), /No SSE data/);
     await page.setInputFiles("#file", {

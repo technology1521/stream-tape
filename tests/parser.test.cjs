@@ -47,7 +47,7 @@ test("diagnostics are built only from safe counters, codes and lines", () => {
   assert.match(tape.text, /private-text/);
   assert.match(tape.issues[0].detail, /private-detail/);
   assert.equal(diagnosis(tape), [
-    "Stream Tape · Diagnostics", "Timing · simulated (partial or unordered timestamps)",
+    "Stream Tape · Diagnostics", "Timing · simulated (partial or unordered timestamps) · Missing timestamp · #2 · L3",
     "Events · 3", "Issues · 3", "#2 · L3 · error", "#3 · L6 · framing", "#3 · L6 · invalid"
   ].join("\n"));
   tape.issues.push({ code: "private-code", index: 0 });
@@ -78,6 +78,44 @@ test("pretty-printed JSON in one SSE block with CR line breaks", () => {
   const tape = parse('data: {\rdata:   "delta": "go"\rdata: }\r\rdata: [DONE]\r\r');
   assert.equal(tape.text, "go");
   assert.equal(tape.events[0].raw, 'data: {\ndata:   "delta": "go"\ndata: }');
+});
+
+test("an SSE array is reviewable while explicit plain text keeps exact data values", () => {
+  const source = "data: See\n\ndata: [1]\n\ndata: .\n\ndata: [DONE]\n\n";
+  const auto = parse(source);
+  assert.equal(auto.text, "See.");
+  assert.equal(auto.status, "review");
+  assert.deepEqual(codes(auto), ["ambiguousArray"]);
+  assert.match(diagnosis(auto), /#2 · L3 · ambiguousArray/);
+  const plain = parse(source, { plainSSE: true });
+  assert.equal(plain.text, "See[1].");
+  assert.equal(plain.status, "complete");
+  assert.deepEqual(plain.issues, []);
+  assert.equal(parse(sse({ delta: "[1]" }, "[DONE]")).text, "[1]");
+  assert.equal(parse(sse({ choices: [], usage: {} }, { delta: "ok" }, "[DONE]")).status, "complete");
+  assert.throws(() => parse('{"delta":"ok"}', { plainSSE: true }), /plainSseOnly/);
+});
+
+test("plain SSE handles comments, whitespace, multiple lines, framing and named controls", () => {
+  const source = [
+    "\uFEFF: keep-alive", "", ": t_ms=200", "data:  x ", "data", "data:[1]", "",
+    ": t_ms=240", 'data: "quoted"', "", ": t_ms=260", 'data: {"t_ms":1,"delta":"OK"}', "",
+    ": t_ms=280", "data: [DONE]", "", ": t_ms=300", "data: {", "",
+    ": t_ms=340", "event: message_stop", "data: {}"
+  ].join("\r\n");
+  const plain = parse(source, { plainSSE: true });
+  assert.equal(plain.duration, 140);
+  assert.equal(plain.timing, "recorded");
+  assert.deepEqual(plain.segments.map(s => s.text), [' x \n\n[1]"quoted"{"t_ms":1,"delta":"OK"}', "{"]);
+  assert.deepEqual(codes(plain), ["afterEnd", "afterEnd", "framing"]);
+  assert.equal(parse('data: {"t_ms":100}\n\ndata: [DONE]\n\n', { plainSSE: true }).timing, "simulated");
+  const error = parse("data: hi\n\nevent: error\ndata: error detail\n\n", { plainSSE: true });
+  assert.equal(error.text, "hi");
+  assert.equal(error.status, "error");
+  assert.equal(parse("data: [DONE]\ndata: more\n\ndata: [DONE]\n\n", { plainSSE: true }).text, "[DONE]\nmore");
+  assert.equal(parse("data: [DONE]\ndata:\n\ndata:  [DONE] \n\ndata: [DONE]\n\n",
+    { plainSSE: true }).text, "[DONE]\n [DONE] ");
+  assert.equal(parse("event: response.failed\ndata: [DONE]\n\n", { plainSSE: true }).status, "error");
 });
 
 test("chat choices use index zero and retain the final text before a finish reason", () => {
@@ -209,6 +247,25 @@ test("partial timestamps, backwards clocks and creation times never produce late
   const tape = parse(sse({ created: 1727200, delta: "ok" }, "[DONE]"));
   assert.equal(tape.timing, "simulated");
   assert.equal(tape.firstText, null);
+});
+
+test("timing locates the earliest problem, including blank lines and an invalid clock comment", () => {
+  const cases = [
+    ['\n{"delta":"x"}\n\n{"done":true,"t_ms":1}', "missing", 1, 2],
+    ['{"delta":"x","t_ms":9}\n\n{"t_ms":8}\n{"done":true}', "backward", 2, 3],
+    ['{"t_ms":null,"delta":"x"}\n{"done":true}', "invalid", 1, 1],
+    [': t_ms=0\ndata: x\n\nevent: message\n: t_ms=-2\ndata: {"delta":"ok","t_ms":7}\n\n', "invalid", 2, 5],
+    [': t_ms=0\ndata: x\n\ndata: [DONE]\n\n', "missing", 2, 4],
+    ['data: hello\n\n: t_ms=4\ndata: [DONE]\n\n', "missing", 1, 1]
+  ];
+  for (const [input, code, event, line] of cases) {
+    const tape = parse(input);
+    assert.deepEqual(tape.timingProblem, { code, event, line });
+    assert.equal(tape.timing, "mixed");
+    assert.equal(tape.firstText, null);
+  }
+  assert.equal(parse(sse("hello", "[DONE]")).timingProblem, null);
+  assert.equal(parse(jsonl({ t_ms: 8, delta: "x" }, { t_ms: 8, done: true })).timingProblem, null);
 });
 
 test("limits are checked in UTF-8 bytes and decoded event count", () => {

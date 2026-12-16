@@ -23,6 +23,31 @@ Extract the ZIP, open `START.html` and choose English. Both fictional streams de
 
 Use **←** and **→** to step through events, or drag the time cursor to seek. **Space** toggles playback when the page background has focus. Adjust playback speed from 0.25× to 8×.
 
+### Keep a citation like [1] in a plain SSE reply
+
+Paste these four events into **Import stream**. Leave a blank line after the final marker.
+
+```text
+data: See
+
+data: [1]
+
+data: .
+
+data: [DONE]
+
+```
+
+Automatic parsing treats `[1]` as a JSON array, shows `See.` and flags event 2, line 3 with `ambiguousArray`. Choose **Inspect** to check the event. If every data field carries plain text, choose **Try plain text** to recover `See[1].` and save it. **Use automatic parsing** restores the original interpretation.
+
+For a new capture, select **Read SSE data as plain text** before opening a file, pasting or dropping it in the import dialog. Dropping onto the main page uses automatic parsing. The choice follows the loaded capture across language and sample changes. Each new import starts in automatic mode.
+
+From the repository root, run `node cli.cjs --plain-sse --text examples/citation.sse` on the [included file](examples/citation.sse). Without the flag this example exits with code 1 and text mode warns on stderr. The flag also works with reports and segment selection. JSONL requires automatic parsing.
+
+Plain mode keeps **entire JSON bodies**, including metadata, if present. Check the text before sharing. Use automatic parsing for structured deltas such as `{"delta":"[1]"}`. Within an SSE block, the parser removes one optional space after each `data:` and joins its lines with a newline. Consecutive blocks add no separator.
+
+The exact payload `[DONE]` and named end events (`done`, `message_stop`, `response.completed`) still end a segment. Extra spaces or newlines around `[DONE]` make it ordinary text. Named errors and incomplete events stay out of the transcript. Only SSE timestamp comments set timing in this mode.
+
 ### Share the pause in a GitHub issue
 
 Open [the 820 ms pause](https://technology1521.github.io/stream-tape/#sample=orbit&event=20&lang=en) and choose **Issue report**. Review the timeline and Markdown, click **Copy Markdown** to paste the table into an issue, then attach the image from **Save timeline PNG**. **Save .md** downloads the same Markdown. The report covers the entire capture at any playback position. If clipboard access fails, the app selects the Markdown for manual copying.
@@ -82,6 +107,10 @@ For a local file, append `#sample=orbit&event=20&lang=en` to the address of `ind
 
 An ordinary SSE body contains the event sequence but often loses the arrival times. In that case the player labels the timeline **Simulated** and leaves first text, event gap and text pause blank.
 
+If any event supplies a timestamp but the clock cannot be used, choose **Inspect timestamp** to open the first affected event. For example, times of `100`, `170`, `140` and `300` on four JSONL lines produce `Timestamp went backward · #3 · L3`. The CLI summary, diagnostics and issue report identify the same position. No absolute time is included.
+
+`--json` adds `timing.firstProblem` with `code` (`missing`, `invalid` or `backward`), `event` and `line`. Positions start at 1. The line points to the timestamp comment if one supplied the value, otherwise to the start of the event. A malformed `: t_ms=` value also takes precedence over an embedded time. Equal timestamps are valid. This timing notice alone leaves the exit code unchanged. If no event supplies a timestamp, there is no specific problem to locate.
+
 To retain timing in a capture you control, add an integer `t_ms` to each JSON object, or put a `: t_ms=…` comment **inside every SSE block**, including the final marker. The comment takes precedence. Use nonnegative, nondecreasing arrival times in milliseconds. A blank line ends each block.
 
 ```text
@@ -121,6 +150,8 @@ For generic JSONL with a `response` field, each value adds text, including the v
 Use UTF-8, up to **2 MiB and 12,000 events** per capture. A screenshot, HAR, JSON array or whole terminal transcript needs to be converted to SSE or one JSON object per line first. Stream Tape reads existing captures. It never calls a model. Input stays in the current page's memory and the app includes no analytics, remote fonts or storage.
 
 ### Development
+
+[Report a playback problem with invented events](CONTRIBUTING.md). The guide covers a missing citation and a clock that went backward.
 
 The root folder is a static site suitable for GitHub Pages. The same parser runs in Node and the browser. Run the unit tests with Node.js 20 or newer.
 

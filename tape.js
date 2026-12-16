@@ -20,7 +20,16 @@
 
   // Deliberately do not render tool arguments, reasoning, or final snapshots
   // as assistant deltas. Snapshots commonly repeat text already streamed.
-  function unpack(payload, eventName, format) {
+  function unpack(payload, eventName, format, plainSSE) {
+    if (plainSSE) {
+      // This is an explicit opt-in. Never infer the meaning of JSON-looking
+      // data or reuse a number inside the transcript as an arrival timestamp.
+      if (eventName === "error" || eventName === "response.failed") return { kind: "error", detail: payload };
+      if (["response.incomplete", "response.cancelled"].includes(eventName)) return { kind: "incomplete" };
+      if (payload === "[DONE]" || ["done", "message_stop", "response.completed"].includes(eventName))
+        return { kind: "done" };
+      return { kind: "text", text: payload };
+    }
     const data = payload.trim();
     if (data === "[DONE]" && eventName !== "error") return { kind: "done" };
     let json;
@@ -38,6 +47,7 @@
     const result = {
       type,
       t: validTime(json?.t_ms),
+      hasTime: json != null && Object.hasOwn(json, "t_ms"),
       model: asString(json?.model) || asString(json?.response?.model) || asString(json?.message?.model)
     };
     const error = json?.error || json?.response?.error;
@@ -49,6 +59,9 @@
       result.detail = asString(json?.response?.incomplete_details?.reason);
     } else if (["response.completed", "message_stop", "done"].includes(type)) {
       result.kind = "done";
+    } else if (format === "sse" && Array.isArray(json)) {
+      result.kind = "meta";
+      result.ambiguousArray = true;
     } else if (typeof json !== "object" || json === null) {
       result.kind = "text";
       result.text = typeof json === "string" ? json : payload;
@@ -74,12 +87,13 @@
     return result;
   }
 
-  function parse(input) {
+  function parse(input, { plainSSE = false } = {}) {
     if (typeof input !== "string" || !input.trim()) throw new Error("empty");
     if (input.length > MAX_BYTES || new TextEncoder().encode(input).length > MAX_BYTES)
       throw new Error("tooLarge");
     const source = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
     const format = /^\s*[{\[]/.test(source) ? "jsonl" : "sse";
+    if (plainSSE && format !== "sse") throw new Error("plainSseOnly");
     const events = [];
     const issues = [];
     const output = [];
@@ -90,15 +104,25 @@
     let incomplete = false;
     let finish = false;
     let firstTextIndex = -1;
+    let hasTime = false;
+    let firstProblem = null;
 
     function report(code, index, detail = "") {
       issues.push({ code, index, detail });
     }
 
-    function dispatch(raw, payload, name, line, time, partial) {
+    function dispatch(raw, payload, name, line, time, partial, timeLine = 0) {
       const index = events.length;
       if (index >= MAX_EVENTS) throw new Error("tooMany");
-      const info = unpack(payload, name, format);
+      const info = unpack(payload, name, format, plainSSE);
+      const timestamp = timeLine ? time : info.t ?? null;
+      const supplied = Boolean(timeLine || info.hasTime);
+      hasTime ||= supplied;
+      if (!firstProblem) {
+        const code = timestamp === null ? (supplied ? "invalid" : "missing") :
+          index && timestamp < events[index - 1].timestamp ? "backward" : null;
+        if (code) firstProblem = { code, event: index + 1, line: timeLine || line };
+      }
       const text = info.text || "";
       if (text && firstTextIndex === -1) firstTextIndex = index;
       output.push(text);
@@ -106,6 +130,7 @@
       model ||= info.model || "";
       if (terminal) report("afterEnd", index);
       if (partial) report("framing", index);
+      if (info.ambiguousArray) report("ambiguousArray", index);
       if (info.kind === "invalid") report("invalid", index);
       if (info.kind === "error") {
         error = true;
@@ -120,7 +145,7 @@
       if (info.kind === "done") terminal = true;
       events.push({
         line, raw, kind: info.kind, type: info.type || name, text, end: length,
-        detail: info.detail || "", timestamp: time ?? info.t ?? null
+        detail: info.detail || "", timestamp
       });
     }
 
@@ -135,14 +160,16 @@
       let data = [];
       let name = "";
       let time = null;
+      let timeLine = 0;
       let start = 1;
       let line = 0;
       function flush(partial) {
-        if (data.length) dispatch(lines.join("\n"), data.join("\n"), name, start, time, partial);
+        if (data.length) dispatch(lines.join("\n"), data.join("\n"), name, start, time, partial, timeLine);
         lines = [];
         data = [];
         name = "";
         time = null;
+        timeLine = 0;
         start = line + 1;
       }
       // Treat the empty split suffix as EOF, not a blank line. Retain an
@@ -161,7 +188,10 @@
         const value = colon < 0 ? "" : raw.slice(colon + 1).replace(/^ /, "");
         if (field === "data") data.push(value);
         else if (field === "event") name = value;
-        else if (field === "" && /^t_ms=\d+$/.test(value)) time = validTime(Number(value.slice(5)));
+        else if (field === "" && value.startsWith("t_ms=")) {
+          timeLine = line;
+          time = /^t_ms=\d+$/.test(value) ? validTime(Number(value.slice(5))) : null;
+        }
       }
       flush(true);
     }
@@ -170,9 +200,8 @@
     const last = events.length - 1;
     if (!terminal && !error && !incomplete) report(finish ? "finishOnly" : "missingEnd", last);
     if (firstTextIndex < 0 && !error && !incomplete) report("noText", last);
-    const hasTime = events.some(event => event.timestamp !== null);
-    const recorded = events.every((event, i) => event.timestamp !== null &&
-      (!i || event.timestamp >= events[i - 1].timestamp));
+    // No t_ms anywhere is a normal untimed capture, not a missing first stamp.
+    const recorded = firstProblem === null;
     let elapsed = 0;
     let longest = 0;
     let gapIndex = -1;
@@ -210,7 +239,8 @@
     const status = error ? "error" : incomplete ? "incomplete" : !terminal ?
       (finish ? "finishOnly" : "open") : issues.length ? "review" : "complete";
     return {
-      events, issues, model, status, format,
+      events, issues, model, status, format, plainSSE,
+      timingProblem: hasTime ? firstProblem : null,
       text, segments, textGap,
       timing: recorded ? "recorded" : hasTime ? "mixed" : "simulated",
       duration: elapsed,
@@ -257,7 +287,17 @@
 
   // Start with a small allowlist. No original fields or free-form strings
   // from the capture are included, even if the parser grows new features.
-  const codes = ["afterEnd", "framing", "invalid", "error", "incomplete", "finishOnly", "missingEnd", "noText"];
+  const codes = ["afterEnd", "framing", "invalid", "error", "incomplete", "finishOnly", "missingEnd", "noText", "ambiguousArray"];
+  function timingLocation(tape, zh) {
+    const p = tape.timingProblem;
+    if (!p || tape.timing !== "mixed" || !Number.isSafeInteger(p.event) ||
+        p.event < 1 || p.event > tape.events.length || !Number.isSafeInteger(p.line) || p.line < 1) return "";
+    const kind = ["missing", "invalid", "backward"].indexOf(p.code);
+    if (kind < 0) return "";
+    const labels = zh ? ["缺少时间戳", "时间戳无效", "时间戳倒序"] :
+      ["Missing timestamp", "Invalid timestamp", "Timestamp went backward"];
+    return labels[kind] + " · #" + p.event + " · L" + p.line;
+  }
   function measuredTextGap(tape) {
     const gap = tape.textGap;
     if (tape.timing !== "recorded" || !gap) return null;
@@ -278,6 +318,9 @@
       (zh ? "事件数 · " : "Events · ") + tape.events.length,
       (zh ? "异常数 · " : "Issues · ") + tape.issues.length
     ];
+    const location = timingLocation(tape, zh);
+    if (location) lines[1] += " · " + location;
+    if (tape.plainSSE) lines.push(zh ? "SSE 纯文本" : "Plain-text SSE");
     const gap = measuredTextGap(tape);
     if (gap) lines.push((zh ? "最长文字停顿" : "Longest text pause") + " · " +
       gap.ms + " ms · #" + (gap.start + 1) + " → #" + (gap.end + 1));
@@ -307,7 +350,8 @@
     }
     return {
       count, first, timed, times, next, groups, demo: Boolean(demo),
-      format: tape.format === "jsonl" ? "JSONL" : "SSE",
+      format: tape.format === "jsonl" ? "JSONL" : "SSE", plainSSE: Boolean(tape.plainSSE),
+      location: [timingLocation(tape, false), timingLocation(tape, true)],
       partial: tape.timing === "mixed",
       duration: timed ? times.at(-1) : null,
       gap: next >= 0 ? times[next] - times[next - 1] : null,
@@ -329,11 +373,13 @@
     const first = r.first < 0 ? t("No text", "无文本") : event(r.first);
     const timing = r.timed ? (r.demo ? t("Fictional demo", "虚构示例") : t("Recorded timing", "记录时序")) :
       (r.partial ? t("Partial or unordered timestamps", "时间戳不全或倒序") : t("No timestamps", "无时间戳"));
-    const source = r.demo && !r.timed ? t("Demo", "示例") + " · " + timing : timing;
+    const source = (r.plainSSE ? t("Plain text", "纯文本") + " · " :
+      r.demo && !r.timed ? t("Demo", "示例") + " · " : "") + timing;
     const count = t("Events", "事件数") + " " + r.count + "   ·   " + t("Issues", "异常数") + " " + r.issues;
-    const note = r.timed ?
+    const location = r.location[zh ? 1 : 0];
+    const note = (location ? location + "  ·  " : "") + (r.timed ?
       t("Time starts at event 1. Any earlier wait is unknown.", "从第 1 个事件起算。此前等待时间未知。") :
-      t("Event order only. No measured times are available.", "仅展示事件顺序，无法计算实测时间。");
+      t("Event order only. No measured times are available.", "仅展示事件顺序，无法计算实测时间。"));
     const pause = r.textGap;
     const labels = [t("First text", "首段文本"), t("Longest gap", "最长事件间隔"),
       t("Longest text pause", "最长文字停顿"), t("Total duration", "总时长")];
@@ -437,7 +483,7 @@
     text(note, 74, 810, 31, paper, 1452);
   }
 
-  const api = { parse, countAt, MAX_BYTES, MAX_EVENTS, sampleIds, readPosition, publicLink, diagnosis, issueReport };
+  const api = { parse, countAt, MAX_BYTES, MAX_EVENTS, sampleIds, readPosition, publicLink, diagnosis, issueReport, timingLocation };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.StreamTape = api;
 })(globalThis);

@@ -8,12 +8,14 @@ const { parse, issueReport, MAX_BYTES, MAX_EVENTS } = require("./tape.js");
 const help = [
   "Stream Tape · Inspect one local SSE or JSONL capture",
   "",
-  "  node cli.cjs [--json | --text [--segment N | --join] | --markdown [--lang en|zh]] [--] <file | ->",
+  "  node cli.cjs [--plain-sse] [--json | --text [--segment N | --join] | --markdown [--lang en|zh]] [--] <file | ->",
   "  node cli.cjs --help",
   "",
   "  <file>     Read a local UTF-8 file. Use -- before a name starting with a dash.",
   "  -          Read stdin. A pipe or input redirection also works without a path.",
   "  --json     Print machine-readable diagnostics without transcript or raw events.",
+  "  --plain-sse  Keep SSE data as text, including JSON bodies. Use only for plain streams.",
+  "               Recognizes [DONE] and named controls. Only : t_ms= comments set timing.",
   "  --text     Write only the recovered transcript to stdout, without an extra newline.",
   "  --segment N  With --text, select one text segment by number (starting at 1).",
   "  --join       With --text, concatenate all segments without a separator.",
@@ -33,6 +35,7 @@ const errors = {
   tooMany: "Input exceeds 12,000 events.",
   empty: "The capture is empty.",
   noData: "No SSE data fields or JSONL events found.",
+  plainSseOnly: "--plain-sse requires SSE data fields. Omit this flag for JSONL.",
   segment: "No such text segment. Check segmentCount in --json.",
   failed: "Could not inspect this capture."
 };
@@ -44,10 +47,14 @@ function options(args) {
   let lang;
   let segment;
   let join = false;
+  let plainSSE = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (!positional && arg === "--") positional = true;
-    else if (!positional && arg === "--lang") {
+    else if (!positional && arg === "--plain-sse") {
+      if (plainSSE) throw new Error("usage");
+      plainSSE = true;
+    } else if (!positional && arg === "--lang") {
       if (lang || !["en", "zh"].includes(args[i + 1])) throw new Error("usage");
       lang = args[++i];
     } else if (!positional && arg === "--segment") {
@@ -69,7 +76,7 @@ function options(args) {
   if (path === undefined && (positional || process.stdin.isTTY)) throw new Error("usage");
   if (lang && mode !== "markdown") throw new Error("usage");
   if ((segment || join) && mode !== "text") throw new Error("usage");
-  return { mode, path: path ?? "-", lang, segment, join };
+  return { mode, path: path ?? "-", lang, segment, join, plainSSE };
 }
 
 async function readCapture(path) {
@@ -109,6 +116,7 @@ function diagnostics(tape) {
   return {
     schemaVersion: 1,
     format: tape.format,
+    ...(tape.plainSSE ? { plainSSE: true } : {}),
     status: tape.status,
     eventCount: tape.events.length,
     segmentCount: tape.segments.length,
@@ -116,6 +124,7 @@ function diagnostics(tape) {
     timing: {
       mode: recorded ? "recorded" : "simulated",
       reason: recorded ? null : tape.timing === "mixed" ? "partial_or_unordered" : "no_timestamps",
+      ...(tape.timingProblem ? { firstProblem: tape.timingProblem } : {}),
       durationMs: recorded ? tape.duration : null,
       firstTextMs: recorded ? tape.firstText : null,
       longestGapMs: gap?.gap ?? null,
@@ -129,10 +138,17 @@ function diagnostics(tape) {
   };
 }
 
+function arrayHint(issues) {
+  const item = issues.find(issue => issue.code === "ambiguousArray");
+  if (!item) return "";
+  return "Skipped an SSE array at #" + item.event + " L" + item.line +
+    ". If all data is plain text, retry with --plain-sse (includes JSON bodies).\n";
+}
+
 function summary(report) {
   const t = report.timing;
   const lines = [
-    "Stream Tape  |  " + report.format.toUpperCase() + "  |  " + report.status,
+    "Stream Tape  |  " + report.format.toUpperCase() + (report.plainSSE ? " (plain text)" : "") + "  |  " + report.status,
     "Events   " + report.eventCount + "  ·  " + report.textBytes + " recovered UTF-8 bytes" +
       "  ·  " + report.segmentCount + " text segment" + (report.segmentCount === 1 ? "" : "s")
   ];
@@ -146,13 +162,17 @@ function summary(report) {
   } else {
     const reason = t.reason === "no_timestamps" ? "no timestamps" : "partial or unordered timestamps";
     lines.push("Timing   simulated (" + reason + ")  ·  no measured timings");
+    if (t.firstProblem) {
+      const p = t.firstProblem;
+      lines.push("         #" + p.event + "  L" + p.line + "  " + p.code + " timestamp");
+    }
   }
   lines.push("Issues   " + report.issueCount);
   for (const item of report.issues.slice(0, 10)) {
     lines.push("         #" + item.event + "  L" + item.line + "  " + item.code);
   }
   if (report.issueCount > 10) lines.push("         See --json for all " + report.issueCount + " issues.");
-  return lines.join("\n") + "\n";
+  return lines.join("\n") + "\n" + arrayHint(report.issues);
 }
 
 async function main(args) {
@@ -164,7 +184,7 @@ async function main(args) {
   try {
     const config = options(args);
     mode = config.mode;
-    const tape = parse(await readCapture(config.path));
+    const tape = parse(await readCapture(config.path), { plainSSE: config.plainSSE });
     process.exitCode = tape.issues.length ? 1 : 0;
     if (mode === "markdown") {
       process.stdout.write(issueReport(tape, { lang: config.lang }).markdown);
@@ -172,6 +192,8 @@ async function main(args) {
     }
     if (mode === "text") {
       if (config.segment && config.segment > tape.segments.length) throw new Error("segment");
+      const hint = arrayHint(diagnostics(tape).issues);
+      if (hint) process.stderr.write(hint);
       if (tape.segments.length > 1 && !config.segment && !config.join) {
         process.stderr.write("Found " + tape.segments.length + " text segments. No text written. " +
           "Use --text --segment N (1–" + tape.segments.length + ") or --text --join to concatenate them.\n");
