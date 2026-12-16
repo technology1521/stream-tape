@@ -227,6 +227,13 @@ dialog { border-radius: 18px; border: 1px solid var(--border); width: min(650px,
 dialog::backdrop { background: #1029229e; backdrop-filter: blur(3px) }
 .modal-head, .modal-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px }
 .modal-actions { flex-wrap: wrap }
+#issue { width: min(840px,94vw); max-height: 94dvh; overflow-y: auto }
+#timeline { display: block; width: 100%; height: auto; margin: 16px 0; border-radius: 10px }
+#issue .modal-actions { justify-content: start }
+#savePng { margin-left: auto }
+#markdown { margin: 13px 0 0; height: clamp(145px,20vh,235px); font-size: 13px; line-height: 1.5 }
+#issueStatus { color: #115948 }
+#issueStatus:empty { display: none }
 #load { margin-left: auto }
 dialog p, details { color: var(--quiet); font-size: 14px; line-height: 1.55; margin-top: 9px }
 textarea { margin: 18px 0; width: 100%; display: block; resize: vertical; font-size: 14px; line-height: 1.5; min-height: 130px; height: min(32vh,300px); color: var(--ink); background: #f5f6ee; padding: 14px; border-radius: 8px; border: 1px solid var(--border) }
@@ -244,6 +251,7 @@ pre { overflow-x: auto; margin-bottom: 0 }
   .row[aria-current="true"]:hover { background: #ffddc8 }
 }
 @media (max-width: 1040px) {
+  .share-controls .btn { padding-inline: 8px }
   body { padding-inline: 3vw }
   .inspection { grid-template-columns: 1fr 1fr; gap: 14px }
   .details { gap: 17px }
@@ -268,6 +276,15 @@ pre { overflow-x: auto; margin-bottom: 0 }
   .offline, footer > div, .brand span { display: none }
 }
 @media (max-width: 620px) {
+  #issue .modal-actions { gap: 7px }
+  #issue .modal-actions .btn { flex: auto }
+  #issueTitle { font-size: 20px }
+  #issuePrivacy, #issueStatus { font-size: 13px }
+  #markdown { height: 200px; font-size: 13px; padding: 10px }
+  #copyReport span { display: none }
+  .share-controls #copyReport { flex: 0 0 35px }
+  .share-controls #copyReport svg { display: block }
+  .share-controls { gap: 5px }
   body { padding-inline: 12px }
   header { height: 72px; gap: 8px }
   .brand { gap: 8px }

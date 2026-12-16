@@ -39,6 +39,9 @@ const assert = require("node:assert/strict");
     };
 
     assert.equal(await text("#state span"), "Complete");
+    await click("#openIssue");
+    assert.match(await page.inputValue("#markdown"), /Fictional demo[\s\S]*820 ms.*19 → 20/);
+    await page.keyboard.press("Escape");
     await click("#gap");
     assert.equal(await text("#count"), "20 / 43");
     await click("#prev");
@@ -109,7 +112,31 @@ const assert = require("node:assert/strict");
     assert.doesNotMatch(report, /private/);
     assert.match(report, /Timing · simulated.*\nEvents · 2\nIssues · 1\n#2 · L3 · error$/);
     assert.equal(page.url(), initialAddress);
+    async function saveReport(selector, filename) {
+      const pending = page.waitForEvent("download");
+      await click(selector);
+      const file = await pending;
+      assert.equal(file.suggestedFilename(), filename);
+      const bytes = await readFile(await file.path());
+      await file.delete();
+      return bytes;
+    }
+    await click("#openIssue");
+    const redacted = await page.inputValue("#markdown");
+    assert.match(redacted, /Partial or unordered timestamps/);
+    assert.doesNotMatch(redacted, /private|\d+ ms/);
+    await click("#copyMarkdown");
+    assert.equal(await copied(), redacted);
+    assert.equal((await saveReport("#saveMarkdown", "stream-tape.md")).toString("utf8"), redacted);
+    const untimed = await saveReport("#savePng", "stream-tape.png");
+    assert.deepEqual([untimed.readUInt32BE(16), untimed.readUInt32BE(20)], [1600, 900]);
     await page.evaluate(() => { window.denyCopy = true; });
+    await click("#copyMarkdown");
+    await page.waitForFunction(() => document.activeElement.id === "markdown");
+    assert.equal(await page.evaluate(() => document.activeElement.selectionEnd), redacted.length);
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await text("#count"), "2 / 2");
+    await click("#closeIssue");
     await page.focus("#copyReport");
     await page.keyboard.press("Space");
     await page.waitForSelector("#manual[open]");
@@ -139,6 +166,13 @@ const assert = require("node:assert/strict");
     await click("#reset");
     await click("#next");
     assert.equal(await text("#reader"), first);
+    await click("#openIssue");
+    const fullReport = await page.inputValue("#markdown");
+    assert.match(fullReport, /Total duration \| 310 ms/);
+    assert.doesNotMatch(fullReport, /🌔|汉字|<em>/);
+    const png = await saveReport("#savePng", "stream-tape.png");
+    assert.ok(!untimed.equals(png));
+    await click("#closeIssue");
     const saved = page.waitForEvent("download");
     await click("#export");
     const download = await saved;
@@ -148,7 +182,14 @@ const assert = require("node:assert/strict");
     await click("#lang");
     assert.equal(await text("#textTab"), "还原文本");
     assert.equal(await text("#reader"), first);
+    await click("#openIssue");
+    assert.match(await page.inputValue("#markdown"), /首段文本 \| 0 ms/);
+    await click("#closeIssue");
     await click("#lang");
+    await paste('data: {"t_ms":1000,"delta":"short"}\n\ndata: {"t_ms":1100,"delta":"other"}\n\n: t_ms=1310\ndata: [DONE]\n\n');
+    await click("#openIssue");
+    assert.ok(png.equals(await saveReport("#savePng", "stream-tape.png")));
+    await click("#closeIssue");
     console.log("Paste, timestamp detection, literal markup, full UTF-8 download and language switching passed.");
 
     await paste("This is not a stream.");
@@ -189,6 +230,12 @@ const assert = require("node:assert/strict");
           });
         });
         assert.deepEqual(overflow, [], "Layout overflow at " + width + "/" + id + " " + overflow.join(", "));
+        if (id === "orbit") {
+          await click("#openIssue");
+          const fits = await page.locator("#issue").evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+          assert.ok(fits, "Report overflow at " + width);
+          await click("#closeIssue");
+        }
       }
     }
     assert.deepEqual(errors, []);

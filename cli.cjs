@@ -3,18 +3,19 @@
 
 const { createReadStream } = require("node:fs");
 const { stat } = require("node:fs/promises");
-const { parse, MAX_BYTES, MAX_EVENTS } = require("./tape.js");
+const { parse, issueReport, MAX_BYTES, MAX_EVENTS } = require("./tape.js");
 
 const help = [
   "Stream Tape · Inspect one local SSE or JSONL capture",
   "",
-  "  node cli.cjs [--json | --text] [--] <file | ->",
+  "  node cli.cjs [--json | --text | --markdown [--lang en|zh]] [--] <file | ->",
   "  node cli.cjs --help",
   "",
   "  <file>     Read a local UTF-8 file. Use -- before a name starting with a dash.",
   "  -          Read stdin. A pipe or input redirection also works without a path.",
   "  --json     Print machine-readable diagnostics without transcript or raw events.",
   "  --text     Write only the recovered transcript to stdout, without an extra newline.",
+  "  --markdown Print a redacted issue report. Choose --lang en (default) or --lang zh.",
   "",
   "Default output is a short summary. Non-recorded timing has no measured values.",
   "Limits: " + MAX_BYTES + " bytes and " + MAX_EVENTS + " events.",
@@ -37,9 +38,14 @@ function options(args) {
   let mode = "summary";
   let path;
   let positional = false;
-  for (const arg of args) {
+  let lang;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (!positional && arg === "--") positional = true;
-    else if (!positional && (arg === "--json" || arg === "--text")) {
+    else if (!positional && arg === "--lang") {
+      if (lang || !["en", "zh"].includes(args[i + 1])) throw new Error("usage");
+      lang = args[++i];
+    } else if (!positional && ["--json", "--text", "--markdown"].includes(arg)) {
       if (mode !== "summary") throw new Error("usage");
       mode = arg.slice(2);
     } else if (!positional && arg !== "-" && arg.startsWith("-")) {
@@ -50,7 +56,8 @@ function options(args) {
     }
   }
   if (path === undefined && (positional || process.stdin.isTTY)) throw new Error("usage");
-  return { mode, path: path ?? "-" };
+  if (lang && mode !== "markdown") throw new Error("usage");
+  return { mode, path: path ?? "-", lang };
 }
 
 async function readCapture(path) {
@@ -140,6 +147,10 @@ async function main(args) {
     mode = config.mode;
     const tape = parse(await readCapture(config.path));
     process.exitCode = tape.issues.length ? 1 : 0;
+    if (mode === "markdown") {
+      process.stdout.write(issueReport(tape, { lang: config.lang }).markdown);
+      return;
+    }
     if (mode === "text") {
       process.stdout.write(tape.text);
       if (tape.issues.length) process.stderr.write("Capture has issues. Check --json before using recovered text.\n");

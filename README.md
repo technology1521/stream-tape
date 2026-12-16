@@ -2,7 +2,7 @@
 
 **[Replay the demo](https://technology1521.github.io/stream-tape/)** · [简体中文](README.zh-CN.md) · [Offline HTML](https://github.com/technology1521/stream-tape/releases/latest/download/stream-tape.html) · [Download ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [Example capture](examples/pause.sse) · [MIT](LICENSE)
 
-**Replay an AI response one event at a time.** Drop in an SSE or JSONL capture, jump to the longest pause, and see exactly which event added each piece of text.
+**Replay an AI response one event at a time.** Drop in SSE or JSONL, find the longest pause and attach a redacted timeline to a GitHub issue.
 
 ![Stream Tape replaying a story, with an 820 ms pause in the event log](docs/preview.png)
 
@@ -16,6 +16,23 @@
 4. Drag in your own file or choose **Import stream** to paste a capture. **Save .txt** always exports the entire recovered transcript, even while paused.
 
 Use **←** and **→** to step through events, or drag the time cursor to seek. **Space** toggles playback when the page background has focus. Adjust playback speed from 0.25× to 8×.
+
+### Share the pause in a GitHub issue
+
+Open [the 820 ms pause](https://technology1521.github.io/stream-tape/#sample=orbit&event=20&lang=en) and choose **Issue report**. Review the timeline and Markdown, click **Copy Markdown** to paste the table into an issue, then attach the image from **Save timeline PNG**. **Save .md** downloads the same Markdown. The report covers the entire capture at any playback position. If clipboard access fails, the app selects the Markdown for manual copying.
+
+![Fictional stream with first text at 310 ms and an 820 ms gap between events 19 and 20](docs/issue.png)
+
+The green dot marks the first event containing text. The orange bracket spans the longest wait between consecutive events, including non-text events. Both use the first captured event as time zero. Waiting before that event is unknown. Untimed or out-of-order captures show event order and leave measurements blank. Tied timestamps can give a measured **0 ms**.
+
+The report includes relative timing, event positions, counts and fixed labels. Markdown groups diagnostics by code and first occurrence. It excludes requests, text, model names, file paths, error details and absolute timestamps. PNG ticks have equal height regardless of text length. Review timing patterns before sharing. The full transcript is available separately from **Save .txt**.
+
+For an exact four-event reproduction, import [pause.sse](examples/pause.sse) and compare the [Markdown output](examples/issue.md). You can also generate it offline from the source ZIP.
+
+```sh
+node cli.cjs --markdown examples/pause.sse
+node cli.cjs --markdown --lang zh examples/pause.sse > issue-zh.md
+```
 
 ### Check saved streams in a terminal
 
@@ -33,7 +50,7 @@ To read a pipe, pass `-` or omit the path. For example, in a POSIX shell use `ca
 
 | Exit | Meaning | Output |
 | --- | --- | --- |
-| `0` | Complete capture or help | Summary, JSON, text or help on stdout |
+| `0` | Complete capture or help | Summary, Markdown, JSON, text or help on stdout |
 | `1` | Parsed with issues, including a missing end marker or server error | Usable report on stdout. In `--text` mode, recovered text goes to stdout and a warning to stderr |
 | `2` | Bad arguments, unreadable input, invalid UTF-8, no usable input, exceeded limits or output failure | For input and usage errors stdout stays empty. With `--json`, stderr contains a single error object |
 
@@ -92,7 +109,7 @@ Use one response at a time, in UTF-8, up to **2 MiB and 12,000 events**. A scree
 The root folder is a static site suitable for GitHub Pages. The same parser runs in Node and the browser. Run the unit tests with Node.js 20 or newer.
 
 ```sh
-node --test tests/parser.test.cjs tests/cli.test.cjs
+node --test tests/parser.test.cjs tests/cli.test.cjs tests/report.test.cjs
 ```
 
 For the optional offline integration check, install Chrome and make the `playwright` package available to Node. The check covers both languages, transport controls, file input, drag and drop, a UTF-8 download and screen widths from 320 to 1440 pixels.

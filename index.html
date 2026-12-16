@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Replay AI response streams, inspect event boundaries and save the text. Works offline with SSE and JSONL files.">
+  <meta name="description" content="Replay SSE or JSONL streams offline. Find the longest gap and share a redacted timing report as GitHub Markdown or PNG.">
   <title>Stream Tape · AI stream replay</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
@@ -53,6 +53,7 @@
           <button class="btn light" id="copyLink" data-label="copyLink"><svg><use href="#link"/></svg><span data-word="copyLink"></span></button>
           <span id="localOnly" hidden data-word="localOnly"></span>
           <button class="btn light" id="copyReport" data-label="copyReport"><svg><use href="#copy"/></svg><span data-word="copyReport"></span></button>
+          <button class="btn primary" id="openIssue" data-label="issueTitle" aria-haspopup="dialog"><svg><use href="#wave"/></svg><span data-word="issueButton"></span></button>
         </div>
       </div>
 
@@ -155,6 +156,21 @@ data: [DONE]
 
 </pre>
     </details>
+  </dialog>
+  <dialog id="issue" aria-labelledby="issueTitle" aria-describedby="issuePrivacy">
+    <div class="modal-head">
+      <h2 id="issueTitle" data-word="issueTitle"></h2>
+      <button class="icon" id="closeIssue" data-label="close"><svg><use href="#close"/></svg></button>
+    </div>
+    <p id="issuePrivacy" data-word="issuePrivacy"></p>
+    <canvas id="timeline" width="1600" height="900" role="img" data-label="issueImage"></canvas>
+    <div class="modal-actions">
+      <button id="copyMarkdown" class="btn primary"><svg><use href="#copy"/></svg><span data-word="copyMarkdown"></span></button>
+      <button id="saveMarkdown" class="btn light"><svg><use href="#save"/></svg><span data-word="saveMarkdown"></span></button>
+      <button id="savePng" class="btn light"><svg><use href="#save"/></svg><span data-word="savePng"></span></button>
+    </div>
+    <p id="issueStatus" role="status" aria-live="polite"></p>
+    <textarea id="markdown" readonly spellcheck="false" data-label="issuePreview" autocapitalize="off" autocomplete="off"></textarea>
   </dialog>
   <div id="copyNotice" role="status" aria-live="polite" aria-atomic="true"></div>
   <dialog id="manual" aria-labelledby="manualTitle" aria-describedby="manualHint">

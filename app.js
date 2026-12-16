@@ -4,8 +4,13 @@
   const label = key => window.tapeLabels[key][lang === "zh" ? 1 : 0];
   const { sampleIds } = StreamTape;
   const manual = $("manual");
+  const issueDialog = $("issue");
+  const timeline = $("timeline");
+  const markdown = $("markdown");
+  const issueStatus = $("issueStatus");
   let noticeTimer;
   let copyAttempt = 0;
+  let reportRevision = 0;
   const rowHeight = 38;
   const list = $("list");
   const reader = $("reader");
@@ -260,6 +265,7 @@
     copyAttempt++;
     notice("");
     if (manual.open) manual.close();
+    if (issueDialog.open) issueDialog.close();
     id = nextId;
     $("copyLink").hidden = !sampleIds.includes(id);
     $("localOnly").hidden = sampleIds.includes(id);
@@ -318,13 +324,21 @@
     $("copyValue").select();
   }
 
-  async function copy(value, confirmation) {
+  async function copy(value, confirmation, inReport = false) {
     const attempt = ++copyAttempt;
     try {
       await navigator.clipboard.writeText(value);
-      if (attempt === copyAttempt) notice(confirmation);
+      if (attempt !== copyAttempt) return;
+      if (inReport) issueStatus.textContent = confirmation;
+      else notice(confirmation);
     } catch {
       if (attempt !== copyAttempt || editor.open) return;
+      if (inReport) {
+        issueStatus.textContent = label("manualHint");
+        markdown.focus();
+        markdown.select();
+        return;
+      }
       notice("");
       $("copyValue").value = value;
       manual.showModal();
@@ -402,6 +416,45 @@
     if (link) copy(link, label("copiedLink") + count);
   };
   $("copyReport").onclick = () => copy(StreamTape.diagnosis(tape, id !== "local", lang), label("copiedReport"));
+  $("openIssue").onclick = () => {
+    pause();
+    reportRevision++;
+    copyAttempt++;
+    notice("");
+    const report = StreamTape.issueReport(tape, { demo: id !== "local", lang });
+    markdown.value = report.markdown;
+    issueStatus.textContent = "";
+    timeline.hidden = $("savePng").disabled = false;
+    try {
+      report.draw(timeline);
+    } catch {
+      timeline.hidden = $("savePng").disabled = true;
+      issueStatus.textContent = label("pngFailed");
+    }
+    issueDialog.showModal();
+    issueDialog.scrollTop = markdown.scrollTop = 0;
+  };
+  $("closeIssue").onclick = () => issueDialog.close();
+  issueDialog.addEventListener("close", () => {
+    if (issueDialog.open) return;
+    copyAttempt++;
+    markdown.value = "";
+    timeline.width = 0;
+  });
+  $("copyMarkdown").onclick = () => copy(markdown.value, label("copiedMarkdown"), true);
+  $("saveMarkdown").onclick = () => saveFile(new Blob([markdown.value], { type: "text/markdown;charset=utf-8" }), "stream-tape.md");
+  $("savePng").onclick = () => {
+    const revision = reportRevision;
+    try {
+      timeline.toBlob(blob => {
+        if (!issueDialog.open || revision !== reportRevision) return;
+        if (blob) saveFile(blob, "stream-tape.png");
+        else issueStatus.textContent = label("pngFailed");
+      }, "image/png");
+    } catch {
+      issueStatus.textContent = label("pngFailed");
+    }
+  };
   $("selectValue").onclick = selectCopy;
   $("closeManual").onclick = $("doneCopy").onclick = () => manual.close();
   manual.addEventListener("close", () => { $("copyValue").value = ""; });
@@ -434,7 +487,7 @@
   window.addEventListener("dragover", e => {
     if (!e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
-    $("drop").hidden = editor.open;
+    $("drop").hidden = editor.open || manual.open || issueDialog.open;
   });
   window.addEventListener("dragleave", e => {
     if (!e.relatedTarget) $("drop").hidden = true;
@@ -443,7 +496,7 @@
     $("drop").hidden = true;
     if (!e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
-    importFiles(e.dataTransfer.files);
+    if (!issueDialog.open && !manual.open) importFiles(e.dataTransfer.files);
   });
   $("toggle").onclick = toggle;
   $("speed").onchange = e => { $("rate").textContent = Number(e.target.value) + "×"; };
@@ -462,16 +515,17 @@
   };
   $("rawTab").onclick = () => { raw = true; renderReader(); };
   $("textTab").onclick = () => { raw = false; renderReader(); };
-  $("export").onclick = () => {
-    const url = URL.createObjectURL(new Blob([tape.text], { type: "text/plain;charset=utf-8" }));
+  $("export").onclick = () => saveFile(new Blob([tape.text], { type: "text/plain;charset=utf-8" }), "stream-tape.txt");
+  function saveFile(blob, filename) {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "stream-tape.txt";
+    a.download = filename;
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-  };
+  }
   seek.addEventListener("pointerdown", pause);
   seek.addEventListener("input", () => {
     pause();
@@ -482,7 +536,7 @@
     updatePosition(StreamTape.countAt(tape.events, nextMs), nextMs);
   });
   window.addEventListener("keydown", e => {
-    if (editor.open || manual.open || e.altKey || e.ctrlKey || e.metaKey || e.target.matches("textarea,select")) return;
+    if (editor.open || manual.open || issueDialog.open || e.altKey || e.ctrlKey || e.metaKey || e.target.matches("textarea,select")) return;
     if (e.code === "Space" && !e.target.matches("button")) {
       e.preventDefault();
       if (!e.repeat) toggle();

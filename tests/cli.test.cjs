@@ -142,3 +142,27 @@ test("help exits cleanly without reading input", () => {
   assert.match(help.out, /--json.*--text/);
   assert.doesNotMatch(help.out, /private/);
 });
+
+test("Markdown pipes carry only timing, counts and fixed labels in either language", () => {
+  const capture = '{"t_ms":400,"model":"private-model"}\n{"t_ms":450,"delta":"private-text"}\n' +
+    '{"t_ms":1200,"error":{"message":"private-detail"}}\n';
+  for (const lang of ["en", "zh"]) {
+    const result = run(["--markdown", "--lang", lang, "-"], capture);
+    assert.equal(result.status, 1);
+    assert.equal(result.err, "");
+    assert.match(result.out, lang === "zh" ? /首段文本 \| 50 ms/ : /First text \| 50 ms/);
+    assert.match(result.out, /750 ms.*2 → 3/);
+    assert.match(result.out, /error \| 1 \| 3/);
+    assert.doesNotMatch(result.out, /private/);
+  }
+  const good = run(["--markdown", "examples/pause.sse"]);
+  assert.equal(good.status, 0);
+  assert.match(good.out, /Longest gap \| 820 ms/);
+  assert.doesNotMatch(good.out, /Hello|world|pause\.sse/);
+  for (const args of [["--markdown", "--json"], ["--text", "--markdown"], ["--lang", "en"],
+    ["--markdown", "--lang"], ["--markdown", "--lang", "bad"], ["--markdown", "--lang", "zh", "--lang", "en"]]) {
+    const result = run(args, capture);
+    assert.equal(result.status, 2);
+    assert.equal(result.out, "");
+  }
+});

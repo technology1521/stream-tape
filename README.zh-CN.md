@@ -2,7 +2,7 @@
 
 **[在线回放](https://technology1521.github.io/stream-tape/)** · [English](README.md) · [下载单文件](https://github.com/technology1521/stream-tape/releases/latest/download/stream-tape.html) · [下载 ZIP](https://github.com/technology1521/stream-tape/archive/refs/heads/main.zip) · [示例记录](examples/pause.sse) · [MIT 许可](LICENSE)
 
-**逐个回放 AI 回复事件。** 拖入一份 SSE 或 JSONL 记录，定位最长停顿，查看每段文字由哪个事件产生。
+**逐个回放 AI 回复事件。** 拖入 SSE 或 JSONL 记录，定位最长停顿，给 GitHub Issue 附上一张脱敏时间轴。
 
 ![Stream Tape 回放月球失物招领处的故事，右侧列出原始事件和间隔](docs/preview-zh.png)
 
@@ -16,6 +16,23 @@
 4. 将文件直接拖入页面，或点击 **导入记录** 粘贴文本。**保存 .txt** 会导出全部已还原的文本，即使回放停在中途。
 
 按 **←** 和 **→** 逐个查看事件，也可以拖动时间轴定位。页面背景获得焦点时按空格播放或暂停。支持 0.25× 到 8× 倍速。
+
+### 在 GitHub Issue 里说明停顿
+
+打开 [820 毫秒停顿示例](https://technology1521.github.io/stream-tape/#sample=orbit&event=20&lang=zh)，点击**脱敏报告**，先核对图片和 Markdown。点击**复制 Markdown**，把表格粘贴到 Issue，再将**保存时间轴 PNG** 下载的图片作为附件。也可以点**保存 .md** 下载同一份 Markdown。报告始终覆盖整份记录。若剪贴板无法写入，页面会选中报告文字，方便手动复制。
+
+![虚构示例的首段文本出现在 310 毫秒，第 19 到 20 个事件之间停顿了 820 毫秒](docs/issue-zh.png)
+
+绿点标出首个包含文本的事件，橙色区间标出相邻事件间最长的一次等待，计算时也包括没有文本的事件。首个记录事件是计时起点，此前等待时间未知。时间戳缺失、不全或倒序时只展示事件顺序，实测时间留空。相同的时间戳可能得到 **0 毫秒** 的实测间隔。
+
+报告包含相对时间、事件位置、计数和固定标签。Markdown 按异常代码汇总次数，并标出首次出现的事件。两种格式都不包含请求内容、回复原文、模型名、文件路径、报错详情和绝对时间戳。PNG 上的事件标记等高，长度与原文无关。分享前请确认时序信息可以公开。**保存 .txt** 会单独导出完整原文。
+
+要复现四事件案例，可以导入 [pause.sse](examples/pause.sse)，和[中文 Markdown 样例](examples/issue-zh.md)对照。也可以解压源码 ZIP，直接在本地生成。
+
+```sh
+node cli.cjs --markdown --lang zh examples/pause.sse
+node cli.cjs --markdown examples/pause.sse > issue.md
+```
 
 ### 在终端检查已保存的记录
 
@@ -33,7 +50,7 @@ node cli.cjs --text examples/pause.sse > recovered.txt
 
 | 退出码 | 含义 | 输出 |
 | --- | --- | --- |
-| `0` | 正常结束或查看帮助 | 摘要、JSON、恢复文本或帮助写入标准输出 |
+| `0` | 正常结束或查看帮助 | 摘要、Markdown、JSON、恢复文本或帮助写入标准输出 |
 | `1` | 已解析，但存在缺少结束标记、服务端报错等异常 | 标准输出仍有报告。`--text` 模式将已恢复的文字写入标准输出，提示写入标准错误 |
 | `2` | 参数错误、无法读取、UTF-8 无效、没有可用输入、超过限制或输出失败 | 输入和参数错误时，标准输出为空。`--json` 模式将一个错误对象写入标准错误 |
 
@@ -92,7 +109,7 @@ data: [DONE]
 仓库根目录可以直接用于 GitHub Pages 静态托管。浏览器与 Node 使用同一份解析器。运行单元测试需要 Node.js 20 或更新版本。
 
 ```sh
-node --test tests/parser.test.cjs tests/cli.test.cjs
+node --test tests/parser.test.cjs tests/cli.test.cjs tests/report.test.cjs
 ```
 
 可选的离线浏览器测试需要本机安装 Chrome 和 Node 可用的 `playwright` 包。它覆盖中英文、回放控制、文件选择、拖放、UTF-8 下载和 320 至 1440 像素的布局。

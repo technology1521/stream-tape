@@ -236,6 +236,7 @@
 
   // Start with a small allowlist. No original fields or free-form strings
   // from the capture are included, even if the parser grows new features.
+  const codes = ["afterEnd", "framing", "invalid", "error", "incomplete", "finishOnly", "missingEnd", "noText"];
   function diagnosis(tape, isDemo = false, lang = "en") {
     const zh = lang === "zh";
     const timing = isDemo ? (tape.timing === "recorded" ? ["fictional demo", "示例时序"] :
@@ -248,7 +249,6 @@
       (zh ? "事件数 · " : "Events · ") + tape.events.length,
       (zh ? "异常数 · " : "Issues · ") + tape.issues.length
     ];
-    const codes = ["afterEnd", "framing", "invalid", "error", "incomplete", "finishOnly", "missingEnd", "noText"];
     for (const { code, index } of tape.issues) {
       const line = tape.events[index]?.line;
       if (Number.isSafeInteger(index) && Number.isSafeInteger(line)) {
@@ -258,7 +258,142 @@
     return lines.join("\n");
   }
 
-  const api = { parse, countAt, MAX_BYTES, MAX_EVENTS, sampleIds, readPosition, publicLink, diagnosis };
+
+  // Build a small independent model for both exports. Copy no source strings,
+  // wall-clock timestamps, per-event text sizes, or simulated intervals.
+  function issueStats(tape, demo) {
+    const count = tape.events.length;
+    const timed = tape.timing === "recorded";
+    const times = timed ? tape.events.map(event => event.at) : [];
+    const first = tape.events.findIndex(event => event.text.length > 0);
+    const next = timed && count > 1 ? Math.max(1, tape.gapIndex) : -1;
+    const groups = new Map();
+    for (const issue of tape.issues) {
+      const key = codes.includes(issue.code) ? issue.code : "unknown";
+      if (!groups.has(key)) groups.set(key, { count: 0, first: issue.index + 1 });
+      groups.get(key).count++;
+    }
+    return {
+      count, first, timed, times, next, groups, demo: Boolean(demo),
+      format: tape.format === "jsonl" ? "JSONL" : "SSE",
+      partial: tape.timing === "mixed",
+      duration: timed ? times.at(-1) : null,
+      gap: next >= 0 ? times[next] - times[next - 1] : null,
+      issues: tape.issues.length
+    };
+  }
+
+  function issueReport(tape, { demo = false, lang = "en" } = {}) {
+    return describeReport(issueStats(tape, demo), lang === "zh");
+  }
+
+  // From here on only the numerical summary and a fixed vocabulary exist.
+  function describeReport(r, zh) {
+    const t = (en, cn) => zh ? cn : en;
+    const ms = n => n == null ? "—" : n + " ms";
+    const event = i => t("Event ", "事件 ") + (i + 1);
+    const pair = r.next < 0 ? "—" : event(r.next - 1) + " → " + (r.next + 1);
+    const first = r.first < 0 ? t("No text", "无文本") : event(r.first);
+    const timing = r.timed ? (r.demo ? t("Fictional demo", "虚构示例") : t("Recorded timing", "记录时序")) :
+      (r.partial ? t("Partial or unordered timestamps", "时间戳不全或倒序") : t("No timestamps", "无时间戳"));
+    const source = r.demo && !r.timed ? t("Demo", "示例") + " · " + timing : timing;
+    const count = t("Events", "事件数") + " " + r.count + "   ·   " + t("Issues", "异常数") + " " + r.issues;
+    const note = r.timed ?
+      t("Time starts at event 1. Any earlier wait is unknown.", "从第 1 个事件起算。此前等待时间未知。") :
+      t("Event order only. No measured times are available.", "仅展示事件顺序，无法计算实测时间。");
+    const labels = [t("First text", "首段文本"), t("Longest gap", "最长间隔"), t("Total duration", "总时长")];
+    const values = [ms(r.times[r.first]), ms(r.gap), ms(r.duration)];
+    const details = [first, pair, event(0) + (r.count > 1 ? " → " + r.count : "")];
+    const lines = [
+      t("### Stream Tape · Stream timing", "### Stream Tape · 流式时序"),
+      "", "**" + r.format + " · " + source + "**", "", count, "",
+      t("| Metric | Time | Event |", "| 指标 | 时间 | 事件 |"), "| --- | ---: | --- |"
+    ];
+    labels.forEach((label, i) => lines.push("| " + [label, values[i], details[i]].join(" | ") + " |"));
+    if (r.next >= 0) lines.push("", t("Gap window", "停顿区间") + " · " +
+      ms(r.times[r.next - 1]) + " → " + ms(r.times[r.next]));
+    if (r.issues) {
+      lines.push("", t("| Issue code | Count | First event |", "| 异常代码 | 次数 | 首次出现的事件 |"), "| --- | ---: | ---: |");
+      for (const [code, group] of r.groups) {
+        lines.push("| " + [code, group.count, group.first].join(" | ") + " |");
+      }
+    }
+    lines.push("", "> " + note, "");
+    const markdown = lines.join("\n");
+    const draw = canvas => drawTimeline(canvas, r, { t, ms, source, count, note, labels, values, details });
+    return { markdown, draw };
+  }
+
+  // Equal-height ticks mark event arrivals. Never use the replay graph here.
+  // Its waveform includes information about the content of individual chunks.
+  function drawTimeline(canvas, r, { t, ms, source, count, note, labels, values, details }) {
+    canvas.width = 1600;
+    canvas.height = 900;
+    const g = canvas.getContext("2d", { alpha: false });
+    if (!g) throw new Error("canvas");
+    const ink = "#102b25", dark = "#0b201c", paper = "#fffbed";
+    const quiet = "#b2c9bf", mint = "#b4f492", orange = "#ff925c";
+    const sans = '"Segoe UI", "Microsoft YaHei", sans-serif';
+    const mono = 'Consolas, "Liberation Mono", "Microsoft YaHei", monospace';
+    function text(value, x, y, size, color, width, align = "left", font = sans) {
+      g.font = "bold " + size + "px " + font;
+      g.textAlign = align;
+      g.textBaseline = "middle";
+      g.fillStyle = color;
+      g.fillText(value, x, y, width);
+    }
+    function rect(x, y, w, h, color) {
+      g.fillStyle = color;
+      g.fillRect(x, y, w, h);
+    }
+    rect(0, 0, 1600, 900, ink);
+    for (const [i, h] of [24, 52, 34, 66, 36].entries()) rect(74 + i * 13, 81 - h / 2, 7, h, mint);
+    text("Stream Tape", 157, 82, 48, paper, 373);
+    text(r.format + "   /   " + source, 1528, 84, 31, mint, 955, "right");
+    rect(72, 145, 1456, 2, "#395a51");
+    const colors = [mint, orange, paper];
+    for (let i = 0; i < labels.length; i++) {
+      const x = 74 + i * 500;
+      text(labels[i], x, 209, 31, quiet, 440);
+      text(values[i], x - 3, 301, 80, colors[i], 446, "left", mono);
+      text(details[i], x, 379, 29, paper, 446);
+    }
+    rect(72, 442, 1456, 290, dark);
+    const left = 116, span = 1368;
+    const pos = i => left + (r.duration ? r.times[i] / r.duration : i / Math.max(1, r.count - 1)) * span;
+    const proportional = r.duration > 0;
+    const axis = proportional ? t("EVENT ARRIVALS", "事件到达时间") : t("EVENT ORDER", "事件顺序");
+    text(axis, left, 491, 26, quiet, 480);
+    text(count, left + span, 491, 27, paper, 820, "right");
+    const y = 601;
+    rect(left, y - 1, span, 2, "#547568");
+    for (let i = 0; i < r.count; i++) rect(Math.round(pos(i)) - 3, y - 34, 6, 68, "#739f8f");
+    if (r.gap > 0) {
+      const a = pos(r.next - 1), b = pos(r.next);
+      rect(a, y - 50, b - a, 100, "#ff925c28");
+      rect(a, y - 52, b - a, 4, orange);
+      for (const edge of [a, b]) rect(edge - 3, y - 52, 6, 102, orange);
+      if (b - a >= 165) {
+        rect((a + b) / 2 - 77, y - 23, 154, 46, "#332e20");
+        text(ms(r.gap), (a + b) / 2, y, 27, orange, 145, "center", mono);
+      }
+    }
+    if (r.first >= 0) {
+      const x = pos(r.first);
+      g.beginPath();
+      g.arc(x, y, 15, 0, Math.PI * 2);
+      g.fillStyle = mint;
+      g.fill();
+      g.lineWidth = 4;
+      g.strokeStyle = dark;
+      g.stroke();
+    }
+    text(proportional ? "0 ms" : "1", left, 685, 28, quiet, 625, "left", mono);
+    if (r.count > 1) text(proportional ? ms(r.duration) : String(r.count), left + span, 685, 28, quiet, 625, "right", mono);
+    text(note, 74, 810, 31, paper, 1452);
+  }
+
+  const api = { parse, countAt, MAX_BYTES, MAX_EVENTS, sampleIds, readPosition, publicLink, diagnosis, issueReport };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.StreamTape = api;
 })(globalThis);
